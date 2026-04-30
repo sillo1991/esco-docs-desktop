@@ -424,7 +424,7 @@ Desktop-Client zur Dateisynchronisierung.</translation>
     <message>
         <location filename="../src/gui/folderwizard/folderwizardsourcepage.ui" line="42"/>
         <source>&amp;Choose...</source>
-        <translation>&amp;Auswählen...</translation>
+        <translation>&amp;Auswählen…</translation>
     </message>
 </context>
 <context>
@@ -694,7 +694,7 @@ Desktop-Client zur Dateisynchronisierung.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="371"/>
         <source>Connecting...</source>
-        <translation>Verbinden...</translation>
+        <translation>Verbinden…</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="375"/>
@@ -1728,7 +1728,7 @@ Beachten Sie, dass Kommandozeilenoptionen bezüglich der Protokollierung diese E
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="146"/>
         <source>Downloading %1. Please wait...</source>
-        <translation>Herunterladen von %1. Bitte warten...</translation>
+        <translation>Herunterladen von %1. Bitte warten…</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="149"/>
@@ -1753,7 +1753,7 @@ Beachten Sie, dass Kommandozeilenoptionen bezüglich der Protokollierung diese E
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="167"/>
         <source>Checking update server...</source>
-        <translation>Aktualisierungsserver wird überprüft...</translation>
+        <translation>Aktualisierungsserver wird überprüft…</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="169"/>
@@ -2426,7 +2426,7 @@ Beachten Sie, dass Kommandozeilenoptionen bezüglich der Protokollierung diese E
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="648"/>
         <source>Select new location...</source>
-        <translation>Neuen Ort auswählen...</translation>
+        <translation>Neuen Ort auswählen…</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="658"/>
@@ -2451,7 +2451,7 @@ Beachten Sie, dass Kommandozeilenoptionen bezüglich der Protokollierung diese E
         <location filename="../src/gui/socketapi/socketapi.cpp" line="775"/>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="805"/>
         <source>Share...</source>
-        <translation>Teilen...</translation>
+        <translation>Teilen…</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="777"/>
@@ -2462,7 +2462,7 @@ Beachten Sie, dass Kommandozeilenoptionen bezüglich der Protokollierung diese E
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="778"/>
         <source>Send private link by email...</source>
-        <translation>Privaten Link via E-Mail senden...</translation>
+        <translation>Privaten Link via E-Mail senden…</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="803"/>
@@ -2487,23 +2487,23 @@ Beachten Sie, dass Kommandozeilenoptionen bezüglich der Protokollierung diese E
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="907"/>
         <source>Rename...</source>
-        <translation>Umbenennen...</translation>
+        <translation>Umbenennen…</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="910"/>
         <source>Rename and upload...</source>
-        <translation>Umbenennen und hochladen...</translation>
+        <translation>Umbenennen und hochladen…</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="915"/>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="919"/>
         <source>Move and rename...</source>
-        <translation>Verschieben und umbennen...</translation>
+        <translation>Verschieben und umbenennen…</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="922"/>
         <source>Move, rename and upload...</source>
-        <translation>Verschieben, umbenennen und hochladen...</translation>
+        <translation>Verschieben, umbenennen und hochladen…</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="925"/>
@@ -2513,7 +2513,7 @@ Beachten Sie, dass Kommandozeilenoptionen bezüglich der Protokollierung diese E
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="930"/>
         <source>Move and upload...</source>
-        <translation>Verschieben und hochladen...</translation>
+        <translation>Verschieben und hochladen…</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="931"/>
