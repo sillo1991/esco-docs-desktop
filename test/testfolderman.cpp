@@ -9,11 +9,11 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
-#include "common/utility.h"
-#include "folderman.h"
 #include "account.h"
 #include "accountstate.h"
+#include "common/utility.h"
 #include "configfile.h"
+#include "folderman.h"
 #include "theme.h"
 
 #include "testutils/testutils.h"
