@@ -123,7 +123,7 @@ jobs:
         Copy-Item "${home}/craft/binaries/*" "${env:GITHUB_WORKSPACE}/binaries/" -ErrorAction SilentlyContinue
         # nome leggibile per l'installer: ESCO_Docs-<numero di build>-<resto del nome di Craft>
         Get-ChildItem "${env:GITHUB_WORKSPACE}/binaries/" | ForEach-Object {
-          $newName = $_.Name -replace "^esco-docs-desktop-[^-]+-", "ESCO_Docs-${{ github.run_number }}-"
+          $newName = $_.Name -replace "^esco-docs-desktop-esco-docs-\d+-", "ESCO_Docs-${{ github.run_number }}-"
           if ($newName -ne $_.Name) {
             Move-Item -Path $_.FullName -Destination (Join-Path $_.Directory $newName) -Force
           }
