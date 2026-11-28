@@ -38,6 +38,22 @@ richiesta, come prevede la GPL. Il README originale è in [README.opencloud.md](
   (`APPLICATION_PROJECT_SPACE_PREFIX`, `APPLICATION_PROJECT_SPACES_FOLDER`); il codice è in
   `FolderMan::spaceParentPath` (`src/gui/folderman.cpp`), con il test
   `testProjectSpacesGoToProjectsFolder` in `test/testfolderman.cpp`.
+- **Azioni di SolGest sulle cartelle** (`src/gui/solgest/`, test in `test/testsolgest.cpp`): quale spazio va in
+  `Progetti`, in `Progetti futuri` o nella radice lo dice SolGest (`GET /api/docs/spaces`); gli spazi nuovi si
+  aggiungono da soli e alla pubblicazione la cartella passa in `Progetti` senza riscaricare i file
+  (`FolderMan::relocateFolder`). Una cartella creata in `Progetti futuri` diventa un progetto futuro, una creata nella
+  radice dall'amministratore della piattaforma una cartella libera (con conferma); spostare un progetto futuro in
+  `Progetti` lo pubblica. Le cartelle non ammesse restano sul PC, non sincronizzate, con una notifica e l'elenco
+  «Non sincronizzate» nel menu dell'icona. Le chiamate usano il token dell'account (client OpenID Connect
+  `escodocs-desktop`, destinatario `solgest`) e solo quattro rotte di SolGest. Con un server senza questa API il
+  programma torna alla regola del prefisso.
+- **Esplora file**: voce «Apri in SolGest» nel menu del tasto destro delle cartelle di ESCO Docs (su Windows 11 sotto
+  «Mostra altre opzioni») e gestore di copia `escodocs_copyhook.dll` (`src/gui/solgest/copyhook/`), che impedisce di
+  rinominare, spostare o eliminare le cartelle degli spazi e chiede conferma quando si trascina un progetto futuro in
+  `Progetti`. Il programma registra tutti e due per l'utente (`HKCU`) a ogni avvio; Esplora file carica il gestore di
+  copia solo quando riparte, quindi la prima volta serve uscire e rientrare in Windows. Il disinstallatore li toglie.
+  Sul Mac «Apri in SolGest» passa dall'estensione del Finder (socket API) e gli spostamenti vietati si correggono dopo,
+  perché il Finder non ha un gestore di copia.
 - **Aggiornamenti spenti**: in questa prima versione il programma non controlla né scarica
   aggiornamenti e non contatta `update.opencloud.eu` (`WITH_UPDATE_NOTIFICATION=OFF`,
   `WITH_AUTO_UPDATER=OFF`). Le versioni nuove si installano a mano con l'installer.

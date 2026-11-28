@@ -83,6 +83,9 @@ target_sources(OpenCloudGui PRIVATE
     notifications/systemnotificationbackend.cpp
 
     qmlutils.cpp
+
+    solgest/solgestspaces.cpp
+    solgest/solgestorganizer.cpp
 )
 
 # 3rd party code
@@ -131,6 +134,10 @@ add_subdirectory(spaces)
 
 
 add_subdirectory(socketapi)
+
+if (WIN32)
+    add_subdirectory(solgest/copyhook)
+endif()
 
 target_include_directories(OpenCloudGui PUBLIC
     ${CMAKE_SOURCE_DIR}/src/3rdparty/QProgressIndicator

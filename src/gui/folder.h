@@ -142,6 +142,16 @@ public:
       */
     virtual void wipeForRemoval();
 
+    /**
+     * Come wipeForRemoval(), ma lascia il registro locale: serve a FolderMan::relocateFolder() per
+     * riaprire la stessa cartella in un altro posto senza riscaricare niente.
+     * The folder is not in a valid state afterwards!
+     */
+    void releaseForRelocation();
+
+    /** Id dello spazio sincronizzato in questa cartella. */
+    QString spaceId() const { return _definition.spaceId(); }
+
     void setSyncState(SyncResult::Status state);
 
     SyncResult::Status syncState() const;

@@ -19,11 +19,15 @@
 #include "gui/application.h"
 #include "gui/folderman.h"
 #include "gui/networkinformation.h"
+#include "gui/solgest/solgestorganizer.h"
 #include "libsync/theme.h"
 
 #include <QApplication>
 #include <QDesktopServices>
 #include <QMenu>
+#include <QPointer>
+
+#include <memory>
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -159,6 +163,22 @@ void Systray::computeContextMenu()
     connect(FolderMan::instance()->scheduler(), &SyncScheduler::isRunningChanged, pauseResume, updatePauseResumeAction);
     menu->addAction(pauseResume);
     updatePauseResumeAction();
+
+    // ESCO Docs: «Apri in SolGest» e cartelle non sincronizzate, rifatte a ogni apertura del menu
+    auto *solgestSeparator = menu->insertSeparator(pauseResume);
+    auto solgestEntries = std::make_shared<QPointer<QMenu>>();
+    connect(menu, &QMenu::aboutToShow, menu, [menu, solgestSeparator, solgestEntries] {
+        delete solgestEntries->data();
+        auto *entries = new QMenu(menu);
+        *solgestEntries = entries;
+        for (auto *organizer : SolgestOrganizer::all()) {
+            organizer->addMenuEntries(entries);
+        }
+        for (auto *action : entries->actions()) {
+            menu->insertAction(solgestSeparator, action);
+        }
+        solgestSeparator->setVisible(!entries->actions().isEmpty());
+    });
 
     if (ocApp()->debugMode()) {
         menu->addSeparator();

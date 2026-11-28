@@ -323,7 +323,9 @@ QIcon Theme::wizardHeaderLogo() const
 
 QString Theme::oauthClientId() const
 {
-    return QStringLiteral("OpenCloudDesktop");
+    // NOTE: client di ESCO Docs nel provider OpenID Connect di SolGest: solo i suoi token possono
+    // chiamare anche le rotte delle cartelle dell'API di SolGest (destinatario «solgest»).
+    return QStringLiteral("escodocs-desktop");
 }
 
 QString Theme::oauthClientSecret() const
@@ -417,6 +419,15 @@ QString Theme::projectSpacesFolderName() const
     return QStringLiteral(APPLICATION_PROJECT_SPACES_FOLDER);
 #else
     return QStringLiteral("Progetti");
+#endif
+}
+
+QString Theme::futureProjectSpacesFolderName() const
+{
+#ifdef APPLICATION_FUTURE_PROJECT_SPACES_FOLDER
+    return QStringLiteral(APPLICATION_FUTURE_PROJECT_SPACES_FOLDER);
+#else
+    return QStringLiteral("Progetti futuri");
 #endif
 }
 

@@ -309,6 +309,12 @@ public:
      */
     QString projectSpacesFolderName() const;
 
+    /**
+     * Nome della cartella normale, dentro la radice di sincronizzazione, che raccoglie i progetti futuri
+     * (impianti non ancora pubblicati in SolGest).
+     */
+    QString futureProjectSpacesFolderName() const;
+
 protected:
     Theme();
 

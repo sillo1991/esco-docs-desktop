@@ -30,6 +30,7 @@
 #include "gui/newwizard/setupwizardcontroller.h"
 #include "gui/notifications/systemnotification.h"
 #include "gui/notifications/systemnotificationmanager.h"
+#include "gui/solgest/solgestorganizer.h"
 #include "gui/systray.h"
 #include "libsync/graphapi/spacesmanager.h"
 #include "libsync/vfs/vfs.h"
@@ -86,10 +87,15 @@ void setUpInitialSyncFolder(AccountStatePtr accountStatePtr, bool useVfs)
                 Utility::setupFavLink(localDir);
                 for (const auto *space : spaces) {
                     const QString name = space->displayName();
+                    // gli spazi dei progetti li aggiunge SolgestOrganizer, che sa se vanno in Progetti o in Progetti futuri
+                    if (!Theme::instance()->projectSpacePrefix().isEmpty() && name.startsWith(Theme::instance()->projectSpacePrefix())) {
+                        continue;
+                    }
                     const QString folderName = FolderMan::instance()->findGoodPathForNewSyncFolder(
                         FolderMan::spaceParentPath(localDir, name), name, FolderMan::NewFolderType::SpacesFolder, accountStatePtr->account()->uuid());
-                    auto folder = addFolder(folderName, QUrl(space->drive().getRoot().getWebDavUrl()), space->drive().getRoot().getId(), name);
-                    folder->setPriority(space->priority());
+                    if (auto folder = addFolder(folderName, QUrl(space->drive().getRoot().getWebDavUrl()), space->drive().getRoot().getId(), name)) {
+                        folder->setPriority(space->priority());
+                    }
                 }
                 finalize();
             }
@@ -203,6 +209,9 @@ void Application::slotAccountStateAdded(AccountStatePtr accountState) const
     connect(accountState->account().data(), &Account::serverVersionChanged, FolderMan::instance(),
         [account = accountState->account().data()] { FolderMan::instance()->slotServerVersionChanged(account); });
     accountState->checkConnectivity();
+
+    // azioni del sito fatte sulle cartelle (gruppi, progetti futuri, cartelle libere, Apri in SolGest)
+    new SolgestOrganizer(accountState.data());
 }
 
 void Application::slotCleanup()

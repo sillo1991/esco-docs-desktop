@@ -17,6 +17,9 @@ set( APPLICATION_SERVER_URL "https://solgest.casasilletti.uk" )
 # gli spazi il cui nome inizia con questo prefisso vanno in <radice>\Progetti\<spazio>
 set( APPLICATION_PROJECT_SPACE_PREFIX  "ESC-" )
 set( APPLICATION_PROJECT_SPACES_FOLDER "Progetti" )
+# i progetti futuri (non ancora pubblicati in SolGest) vanno in <radice>\Progetti futuri\<spazio>;
+# quale spazio è futuro lo dice l'API di SolGest (GET /api/docs/spaces), vedi src/gui/solgest/
+set( APPLICATION_FUTURE_PROJECT_SPACES_FOLDER "Progetti futuri" )
 
 # per ora nessun controllo degli aggiornamenti (vedi README)
 set( WITH_UPDATE_NOTIFICATION OFF )

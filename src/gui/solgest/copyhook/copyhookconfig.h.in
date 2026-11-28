@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Generato da CMake (src/gui/solgest/copyhook/CMakeLists.txt)
+#pragma once
+#define ESCODOCS_REGISTRY_KEY L"Software\\@APPLICATION_VENDOR@\\@APPLICATION_NAME@"
+#define ESCODOCS_EXECUTABLE L"@APPLICATION_EXECUTABLE@"
+#define ESCODOCS_APP_NAME L"@APPLICATION_NAME@"

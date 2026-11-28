@@ -48,14 +48,15 @@ namespace GraphApi {
          */
         void checkReady();
 
+        /** Rilegge subito gli spazi (ESCO Docs: dopo aver creato una cartella in SolGest). */
+        void refresh();
+
     Q_SIGNALS:
         void spaceChanged(Space *space) const;
         void updated();
         void ready() const;
 
     private:
-        void refresh();
-
         Account *_account;
         QTimer *_refreshTimer;
         QMap<QString, Space *> _spacesMap;

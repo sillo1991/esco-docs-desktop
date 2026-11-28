@@ -117,6 +117,12 @@ Section "un.ESCODocsNavigationPane"
     Goto navpane_loop
   navpane_done:
   DeleteRegKey HKCU "$R1"
+  ; «Apri in SolGest» nel menu del tasto destro, gestore di copia e cartelle protette (SolgestOrganizer)
+  DeleteRegKey HKCU "Software\Classes\Directory\shell\ESCODocs.OpenInSolgest"
+  DeleteRegKey HKCU "Software\Classes\Directory\shellex\CopyHookHandlers\ESCODocs"
+  DeleteRegKey HKCU "Software\Classes\CLSID\{8E5C3F4A-2B7D-4E61-9C1A-5D3F7B2E9A41}"
+  DeleteRegKey HKCU "Software\ESCO Energia\ESCO Docs\Protected"
+  RMDir /r /REBOOTOK "$LOCALAPPDATA\ESCO Energia\ESCO Docs\copyhook"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
 """

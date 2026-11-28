@@ -1,0 +1,4 @@
+LIBRARY escodocs_copyhook
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

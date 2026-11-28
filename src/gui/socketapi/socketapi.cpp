@@ -28,6 +28,7 @@
 #include "filesystem.h"
 #include "folder.h"
 #include "folderman.h"
+#include "gui/solgest/solgestorganizer.h"
 #include "guiutility.h"
 #include "syncengine.h"
 #include "syncfileitem.h"
@@ -854,10 +855,22 @@ bool SocketApi::FileData::isValid() const
     return folder;
 }
 
+void SocketApi::command_OPEN_IN_SOLGEST(const QString &localFile, SocketListener *)
+{
+    if (auto *organizer = SolgestOrganizer::forPath(localFile)) {
+        organizer->openInSolgest(localFile);
+    }
+}
+
 void SocketApi::command_GET_MENU_ITEMS(const QString &argument, OCC::SocketListener *listener)
 {
     listener->sendMessage(QStringLiteral("GET_MENU_ITEMS:BEGIN"));
     const QStringList files = split(argument);
+
+    // ESCO Docs: «Apri in SolGest» su una cartella o un file (menu del Finder; su Windows c'è il verbo di Esplora file)
+    if (files.size() == 1 && SolgestOrganizer::forPath(files.first())) {
+        listener->sendMessage(QStringLiteral("MENU_ITEM:OPEN_IN_SOLGEST::") + tr("Apri in SolGest"));
+    }
 
     // Some options only show for single files
     if (files.size() == 1) {

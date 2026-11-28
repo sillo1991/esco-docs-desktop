@@ -281,41 +281,21 @@ public:
 
     virtual QString idToken() const
     {
-        /* https://10015.io/tools/jwt-encoder-decoder with sample key
-        {
-          "amr": [
-            "pwd",
-            "pop",
-            "hwk",
-            "user",
-            "pin",
-            "mfa"
-          ],
-          "at_hash": "jEL4ptHeYx4eQa847tOVoQ",
-          "aud": [
-            "OpenCloudDesktop"
-          ],
-          "auth_time": 1737560752,
-          "azp": "OpenCloudDesktop",
-          "client_id": "OpenCloudDesktop",
-          "email": "admin@admin.admin",
-          "email_verified": true,
-          "exp": 1739884152,
-          "iat": 1739880552,
-          "iss": "oauthtest://someserver/opencloud",
-          "jti": "e2db5f2d-6bcc-42d7-a20f-46955d7ab6b4",
-          "name": "Admin",
-          "preferred_username": "admin",
-          "sub": "f4a04b62-e17a-4a98-bcc6-63345ded5a25"
-        }
-         */
-        return QStringLiteral(
-            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
-            "eyJhbXIiOlsicHdkIiwicG9wIiwiaHdrIiwidXNlciIsInBpbiIsIm1mYSJdLCJhdF9oYXNoIjoiakVMNHB0SGVZeDRlUWE4NDd0T1ZvUSIsImF1ZCI6WyJPcGVuQ2xvdWREZXNrdG9wIl0sIm"
-            "F1dGhfdGltZSI6MTczNzU2MDc1MiwiYXpwIjoiT3BlbkNsb3VkRGVza3RvcCIsImNsaWVudF9pZCI6Ik9wZW5DbG91ZERlc2t0b3AiLCJlbWFpbCI6ImFkbWluQGFkbWluLmFkbWluIiwiZW1h"
-            "aWxfdmVyaWZpZWQiOnRydWUsImV4cCI6MTczOTg4NDE1MiwiaWF0IjoxNzM5ODgwNTUyLCJpc3MiOiJvYXV0aHRlc3Q6Ly9zb21lc2VydmVyL29wZW5jbG91ZCIsImp0aSI6ImUyZGI1ZjJkLT"
-            "ZiY2MtNDJkNy1hMjBmLTQ2OTU1ZDdhYjZiNCIsIm5hbWUiOiJBZG1pbiIsInByZWZlcnJlZF91c2VybmFtZSI6ImFkbWluIiwic3ViIjoiZjRhMDRiNjItZTE3YS00YTk4LWJjYzYtNjMzNDVk"
-            "ZWQ1YTI1In0.wj3NyKWaDhWWwui6lxGdmJEGUyqCsNYCRJFTbgIUeC4");
+        // stessi dati del token di esempio di OpenCloud Desktop, con l'id del client del marchio
+        // (ESCO Docs: escodocs-desktop): il client controlla che sia tra i destinatari dell'id_token
+        const QString clientId = Theme::instance()->oauthClientId();
+        const QJsonObject payload{{QStringLiteral("amr"), QJsonArray{QStringLiteral("pwd")}},
+            {QStringLiteral("at_hash"), QStringLiteral("jEL4ptHeYx4eQa847tOVoQ")}, {QStringLiteral("aud"), QJsonArray{clientId}},
+            {QStringLiteral("auth_time"), 1737560752}, {QStringLiteral("azp"), clientId}, {QStringLiteral("client_id"), clientId},
+            {QStringLiteral("email"), QStringLiteral("admin@admin.admin")}, {QStringLiteral("email_verified"), true}, {QStringLiteral("exp"), 1739884152},
+            {QStringLiteral("iat"), 1739880552}, {QStringLiteral("iss"), QStringLiteral("oauthtest://someserver/opencloud")},
+            {QStringLiteral("jti"), QStringLiteral("e2db5f2d-6bcc-42d7-a20f-46955d7ab6b4")}, {QStringLiteral("name"), QStringLiteral("Admin")},
+            {QStringLiteral("preferred_username"), QStringLiteral("admin")}, {QStringLiteral("sub"), QStringLiteral("f4a04b62-e17a-4a98-bcc6-63345ded5a25")}};
+        const auto encode = [](const QByteArray &data) {
+            return QString::fromLatin1(data.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+        };
+        return encode(QByteArrayLiteral(R"({"alg":"HS256","typ":"JWT"})")) + QLatin1Char('.') + encode(QJsonDocument(payload).toJson(QJsonDocument::Compact))
+            + QStringLiteral(".wj3NyKWaDhWWwui6lxGdmJEGUyqCsNYCRJFTbgIUeC4");
     }
 
     virtual void oauthResult(OAuth::Result result, const QString &token, const QString &refreshToken)

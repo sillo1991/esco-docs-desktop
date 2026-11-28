@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: 2026 ESCO Energia
+
+#include "gui/solgest/solgestspaces.h"
+
+#include "libsync/common/utility.h"
+#include "libsync/theme.h"
+
+#include <QDir>
+#include <QJsonArray>
+#include <QRegularExpression>
+#include <QUrlQuery>
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace OCC::Solgest {
+
+namespace {
+    void readProjects(const QJsonArray &list, SpaceKind kind, QHash<QString, SpaceEntry> &out)
+    {
+        for (const auto &value : list) {
+            const auto o = value.toObject();
+            SpaceEntry e;
+            e.spaceId = o.value("space"_L1).toString();
+            if (e.spaceId.isEmpty()) {
+                continue;
+            }
+            e.kind = kind;
+            e.plantId = o.value("plant_id"_L1).toInt();
+            e.name = o.value("name"_L1).toString();
+            e.writable = o.value("access"_L1).toString() == "write"_L1;
+            out.insert(e.spaceId, e);
+        }
+    }
+
+    Qt::CaseSensitivity pathCase()
+    {
+        return Utility::fsCaseSensitivity();
+    }
+}
+
+SpacesInfo SpacesInfo::fromJson(const QJsonObject &json)
+{
+    SpacesInfo info;
+    info.canPlan = json.value("can_plan"_L1).toBool();
+    info.canManageFolders = json.value("can_manage_folders"_L1).toBool();
+    readProjects(json.value("projects"_L1).toArray(), SpaceKind::Project, info.bySpace);
+    readProjects(json.value("future_projects"_L1).toArray(), SpaceKind::FutureProject, info.bySpace);
+    for (const auto &value : json.value("folders"_L1).toArray()) {
+        const auto o = value.toObject();
+        SpaceEntry e;
+        e.spaceId = o.value("space"_L1).toString();
+        if (e.spaceId.isEmpty()) {
+            continue;
+        }
+        e.kind = SpaceKind::Folder;
+        e.folderId = o.value("id"_L1).toInt();
+        e.name = o.value("name"_L1).toString();
+        e.writable = o.value("access"_L1).toString() == "write"_L1;
+        info.bySpace.insert(e.spaceId, e);
+    }
+    return info;
+}
+
+const SpaceEntry *SpacesInfo::entry(const QString &spaceId) const
+{
+    const auto it = bySpace.constFind(spaceId);
+    return it == bySpace.cend() ? nullptr : &it.value();
+}
+
+const SpaceEntry *SpacesInfo::entryByName(Group group, const QString &name) const
+{
+    for (const auto &e : bySpace) {
+        if (groupForKind(e.kind) == group && e.name.compare(name, pathCase()) == 0) {
+            return &e;
+        }
+    }
+    return nullptr;
+}
+
+QString groupPath(const QString &syncRoot, Group group)
+{
+    switch (group) {
+    case Group::Root:
+        return QDir::cleanPath(syncRoot);
+    case Group::Projects:
+        return QDir::cleanPath(syncRoot + '/'_L1 + Theme::instance()->projectSpacesFolderName());
+    case Group::FutureProjects:
+        return QDir::cleanPath(syncRoot + '/'_L1 + Theme::instance()->futureProjectSpacesFolderName());
+    }
+    Q_UNREACHABLE();
+}
+
+Group groupForKind(SpaceKind kind)
+{
+    switch (kind) {
+    case SpaceKind::Project:
+        return Group::Projects;
+    case SpaceKind::FutureProject:
+        return Group::FutureProjects;
+    case SpaceKind::Folder:
+        return Group::Root;
+    }
+    Q_UNREACHABLE();
+}
+
+std::optional<Group> groupForSpace(const QString &spaceId, const QString &spaceName, const std::optional<SpacesInfo> &info)
+{
+    const QString prefix = Theme::instance()->projectSpacePrefix();
+    const bool hasPrefix = !prefix.isEmpty() && spaceName.startsWith(prefix, Qt::CaseSensitive);
+    if (!info.has_value()) {
+        return hasPrefix ? Group::Projects : Group::Root;
+    }
+    if (const auto *e = info->entry(spaceId)) {
+        return groupForKind(e->kind);
+    }
+    if (hasPrefix) {
+        return std::nullopt;
+    }
+    return Group::Root;
+}
+
+bool samePath(const QString &a, const QString &b)
+{
+    return QDir::cleanPath(a).compare(QDir::cleanPath(b), pathCase()) == 0;
+}
+
+std::optional<Group> groupOfParent(const QString &syncRoot, const QString &parentPath)
+{
+    for (const auto g : {Group::Root, Group::Projects, Group::FutureProjects}) {
+        if (samePath(groupPath(syncRoot, g), parentPath)) {
+            return g;
+        }
+    }
+    return std::nullopt;
+}
+
+bool isDefaultFolderName(const QString &name)
+{
+    // Esplora file in italiano e in inglese, Finder in italiano e in inglese, con l'eventuale « (2)» o « 2»
+    static const QRegularExpression re(
+        uR"(^(nuova cartella|new folder|cartella senza titolo|untitled folder)( \(?\d+\)?)?$)"_s, QRegularExpression::CaseInsensitiveOption);
+    return re.match(name.trimmed()).hasMatch();
+}
+
+bool looksLikeProjectCode(const QString &name)
+{
+    const QString prefix = Theme::instance()->projectSpacePrefix();
+    if (prefix.isEmpty()) {
+        return false;
+    }
+    const QString trimmed = name.trimmed();
+    return trimmed.startsWith(prefix, Qt::CaseInsensitive) && trimmed.size() > prefix.size() && trimmed.at(prefix.size()).isDigit();
+}
+
+bool isIgnoredEntry(const QString &name)
+{
+    if (name.isEmpty() || name.startsWith('.'_L1) || name.startsWith("~$"_L1) || name.endsWith(".tmp"_L1, Qt::CaseInsensitive)) {
+        return true;
+    }
+    static const QStringList systemNames = {u"desktop.ini"_s, u"thumbs.db"_s, u"icon\r"_s, u"$recycle.bin"_s};
+    return systemNames.contains(name.toLower());
+}
+
+LocalAction actionForNewItem(Group group, bool isDir, const QString &name, const SpacesInfo &info)
+{
+    if (!isDir) {
+        return LocalAction::RefuseFile;
+    }
+    if (group == Group::Projects) {
+        // anche se è il nome di un impianto: le cartelle dei progetti le crea ESCO Docs, mai l'utente
+        return info.entryByName(group, name) ? LocalAction::WaitForSpace : LocalAction::RefuseInProjects;
+    }
+    if (info.entryByName(group, name)) {
+        return LocalAction::WaitForSpace;
+    }
+    const bool allowed = group == Group::FutureProjects ? info.canPlan : info.canManageFolders;
+    if (!allowed) {
+        return group == Group::FutureProjects ? LocalAction::RefuseNoPlanPermission : LocalAction::RefuseNoFolderPermission;
+    }
+    if (looksLikeProjectCode(name)) {
+        return LocalAction::RefuseReservedName;
+    }
+    if (isDefaultFolderName(name)) {
+        return LocalAction::WaitForName;
+    }
+    return group == Group::FutureProjects ? LocalAction::CreateFutureProject : LocalAction::CreateRootFolder;
+}
+
+QUrl siteUrl(const QUrl &serverUrl, const SpaceEntry &entry, const QString &relativePath)
+{
+    QUrl url(serverUrl);
+    const QString path = relativePath.isEmpty() ? u"/"_s : relativePath;
+    const bool isProject = entry.kind != SpaceKind::Folder && entry.plantId > 0;
+    if (isProject && path == "/"_L1) {
+        url.setPath(u"/impianti/%1"_s.arg(entry.plantId));
+        return url;
+    }
+    url.setPath(u"/documenti"_s);
+    QUrlQuery query;
+    query.addQueryItem(u"spazio"_s, QString::fromLatin1(QUrl::toPercentEncoding(entry.spaceId)));
+    if (path != "/"_L1) {
+        query.addQueryItem(u"percorso"_s, QString::fromLatin1(QUrl::toPercentEncoding(path, "/")));
+    }
+    url.setQuery(query);
+    return url;
+}
+
+} // namespace OCC::Solgest

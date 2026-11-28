@@ -23,6 +23,7 @@
 #include "gui/folderdefinition.h"
 #include "gui/networkinformation.h"
 #include "guiutility.h"
+#include "libsync/graphapi/spacesmanager.h"
 #include "libsync/syncengine.h"
 #include "lockwatcher.h"
 #include "scheduling/syncscheduler.h"
@@ -456,6 +457,54 @@ void FolderMan::removeFolder(Folder *f)
 
     f->deleteLater();
     saveFolders();
+}
+
+Folder *FolderMan::relocateFolder(Folder *f, const QString &newPath, bool moveOnDisk)
+{
+    if (!OC_ENSURE(f)) {
+        return nullptr;
+    }
+    const AccountStatePtr accountState = f->accountState();
+    FolderDefinition definition = f->_definition;
+    const QString oldPath = definition.localPath();
+    qCInfo(lcFolderMan) << u"Relocating" << oldPath << u"to" << newPath << u"move on disk:" << moveOnDisk;
+
+    if (scheduler()->currentSync() == f) {
+        scheduler()->terminateCurrentSync(tr("Folder is about to be moved"));
+    }
+    f->releaseForRelocation();
+    if (accountState) {
+        // il vecchio oggetto non deve più reagire ai cambi dello spazio (riscriverebbe Desktop.ini nel posto vecchio)
+        disconnect(accountState->account()->spacesManager(), nullptr, f, nullptr);
+    }
+    unloadFolder(f);
+    Q_EMIT folderRemoved(f);
+    f->deleteLater();
+
+    QString target = newPath;
+    if (moveOnDisk) {
+        QDir().mkpath(QFileInfo(newPath).absolutePath());
+        if (!QDir().rename(oldPath, newPath)) {
+            qCWarning(lcFolderMan) << u"Could not move" << oldPath << u"to" << newPath;
+            target = oldPath;
+        }
+    }
+    definition.setLocalPath(target);
+
+    auto vfs = VfsPluginManager::instance().createVfsFromPlugin(definition.virtualFilesMode);
+    Folder *folder = nullptr;
+    if (vfs) {
+        // stesso registro locale (definition.journalPath): niente da riscaricare
+        folder = addFolderInternal(definition, accountState, std::move(vfs));
+    } else {
+        qCWarning(lcFolderMan) << u"Could not load plugin for mode" << definition.virtualFilesMode;
+    }
+    if (folder) {
+        Q_EMIT folderSyncStateChange(folder);
+    }
+    Q_EMIT folderListChanged();
+    saveFolders();
+    return target == newPath ? folder : nullptr;
 }
 
 QString FolderMan::getBackupName(QString fullPathName) const

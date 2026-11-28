@@ -816,6 +816,22 @@ void Folder::wipeForRemoval()
     _vfs.reset(nullptr); // warning: folder now in an invalid state
 }
 
+void Folder::releaseForRelocation()
+{
+    // la cartella non si può già usare (manca sul disco all'avvio): non c'è niente da chiudere
+    const bool wasStarted = !hasSetupError();
+    setIsReady(false);
+    _folderWatcher.reset();
+    FolderMan::instance()->socketApi()->slotUnregisterPath(this);
+    _journal.close();
+    if (_vfs && wasStarted) {
+        // la registrazione dei file su richiesta è legata al percorso: si toglie e si rifà nel posto nuovo
+        _vfs->stop();
+        _vfs->unregisterFolder();
+    }
+    _vfs.reset(nullptr); // warning: folder now in an invalid state
+}
+
 bool Folder::reloadExcludes()
 {
     if (!_engine) {

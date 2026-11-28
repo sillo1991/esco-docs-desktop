@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: 2026 ESCO Energia
+
+#pragma once
+
+#include "gui/opencloudguilib.h"
+
+#include <QHash>
+#include <QJsonObject>
+#include <QString>
+#include <QUrl>
+
+#include <optional>
+
+namespace OCC::Solgest {
+
+/**
+ * Regole di ESCO Docs per le cartelle di SolGest, senza rete né disco (si provano nei test).
+ *
+ * La radice di sincronizzazione ha tre gruppi: la radice stessa (cartelle libere), «Progetti»
+ * (impianti pubblicati) e «Progetti futuri» (impianti non ancora pubblicati). Quale spazio va dove
+ * lo dice l'API di SolGest (GET /api/docs/spaces, la stessa lettura della pagina Documenti del sito):
+ * il nome dello spazio non basta, perché un progetto futuro ha lo stesso formato «ESC-0014-…» di uno
+ * pubblicato.
+ */
+
+enum class SpaceKind { Project, FutureProject, Folder };
+
+enum class Group { Root, Projects, FutureProjects };
+
+/** Uno spazio come lo descrive SolGest. */
+struct SpaceEntry
+{
+    QString spaceId;
+    SpaceKind kind = SpaceKind::Folder;
+    /** Impianto (progetti e progetti futuri), 0 per le cartelle libere. */
+    int plantId = 0;
+    /** Cartella libera, 0 per i progetti. */
+    int folderId = 0;
+    /** Nome della cartella calcolato dal server (per i progetti «ESC-0014-Nome»). */
+    QString name;
+    bool writable = false;
+};
+
+/** Risposta di GET /api/docs/spaces. */
+struct OPENCLOUD_GUI_EXPORT SpacesInfo
+{
+    bool canPlan = false;
+    bool canManageFolders = false;
+    QHash<QString, SpaceEntry> bySpace;
+
+    static SpacesInfo fromJson(const QJsonObject &json);
+
+    const SpaceEntry *entry(const QString &spaceId) const;
+    /** Spazio di SolGest con questo nome di cartella nel gruppo  group, se c'è. */
+    const SpaceEntry *entryByName(Group group, const QString &name) const;
+};
+
+/** Cartella del gruppo dentro la radice di sincronizzazione. */
+OPENCLOUD_GUI_EXPORT QString groupPath(const QString &syncRoot, Group group);
+
+/** Gruppo in cui va uno spazio di questo tipo. */
+OPENCLOUD_GUI_EXPORT Group groupForKind(SpaceKind kind);
+
+/**
+ * Gruppo dello spazio  spaceId (nome  spaceName).
+ *
+ * Con la risposta di SolGest ( info) vale quella. Senza ( info vuoto: server che non ha ancora
+ * l'API) si torna alla regola del prefisso («ESC-» in Progetti). Uno spazio con il prefisso che SolGest
+ * non conosce (ancora) restituisce std::nullopt: si aspetta, per non metterlo nel gruppo sbagliato.
+ * Gli altri spazi (es. le condivisioni) vanno nella radice.
+ */
+OPENCLOUD_GUI_EXPORT std::optional<Group> groupForSpace(const QString &spaceId, const QString &spaceName, const std::optional<SpacesInfo> &info);
+
+/** Gruppo la cui cartella è  parentPath, se è uno dei tre. */
+OPENCLOUD_GUI_EXPORT std::optional<Group> groupOfParent(const QString &syncRoot, const QString &parentPath);
+
+/** Vero se i due percorsi indicano la stessa cartella (senza maiuscole su Windows e Mac). */
+OPENCLOUD_GUI_EXPORT bool samePath(const QString &a, const QString &b);
+
+/** Che cosa fare di una cartella o di un file nuovo comparso in un gruppo. */
+enum class LocalAction {
+    /** Cartella nuova in «Progetti futuri» con plants.plan: progetto futuro (POST /api/plants/future). */
+    CreateFutureProject,
+    /** Cartella nuova nella radice dell'amministratore della piattaforma: cartella libera (POST /api/admin/docs/folders). */
+    CreateRootFolder,
+    /** Nome ancora quello proposto dal sistema («Nuova cartella»): si aspetta che l'utente lo cambi. */
+    WaitForName,
+    /** C'è già lo spazio di SolGest con questo nome: la cartella si collega appena lo spazio arriva. */
+    WaitForSpace,
+    /** In «Progetti» non si creano cartelle: un impianto nasce da un progetto futuro o dai portali. */
+    RefuseInProjects,
+    /** «Progetti futuri» senza il permesso plants.plan. */
+    RefuseNoPlanPermission,
+    /** Radice senza essere amministratore della piattaforma. */
+    RefuseNoFolderPermission,
+    /** Nome riservato ai numeri di progetto («ESC-0001…»): li assegna solo SolGest. */
+    RefuseReservedName,
+    /** Un file nei gruppi: lì ci sono solo cartelle. */
+    RefuseFile,
+};
+
+OPENCLOUD_GUI_EXPORT LocalAction actionForNewItem(Group group, bool isDir, const QString &name, const SpacesInfo &info);
+
+/** Vero per i nomi che Esplora file e Finder danno alle cartelle nuove («Nuova cartella (2)», «untitled folder»…). */
+OPENCLOUD_GUI_EXPORT bool isDefaultFolderName(const QString &name);
+
+/** Vero per i nomi che sembrano un numero di progetto (prefisso del cliente seguito da cifre). */
+OPENCLOUD_GUI_EXPORT bool looksLikeProjectCode(const QString &name);
+
+/** File e cartelle di sistema da non considerare mai (Desktop.ini, nascosti, temporanei di Office…). */
+OPENCLOUD_GUI_EXPORT bool isIgnoredEntry(const QString &name);
+
+/**
+ * Pagina del sito per una cartella: il dettaglio dell'impianto per la cartella di un progetto,
+ * altrimenti la cartella nella pagina Documenti ( relativePath dentro lo spazio, «/» per la radice).
+ */
+OPENCLOUD_GUI_EXPORT QUrl siteUrl(const QUrl &serverUrl, const SpaceEntry &entry, const QString &relativePath);
+
+} // namespace OCC::Solgest

@@ -20,6 +20,7 @@
 #include "gui/folderman.h"
 #include "gui/logbrowser.h"
 #include "gui/networkinformation.h"
+#include "gui/solgest/solgestorganizer.h"
 #include "libsync/configfile.h"
 #include "libsync/platform.h"
 #include "libsync/theme.h"
@@ -38,6 +39,7 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDir>
 #include <QLibraryInfo>
 #include <QMessageBox>
 #include <QProcess>
@@ -86,6 +88,10 @@ struct CommandLineOptions
     bool logDebug = false;
 
     bool debugMode = false;
+
+    // ESCO Docs: «Apri in SolGest» dal menu di Esplora file e pubblicazione dal gestore di copia
+    QString openInSolgest;
+    QString solgestPublish;
 };
 
 CommandLineOptions parseOptions(const QStringList &arguments)
@@ -133,6 +139,12 @@ CommandLineOptions parseOptions(const QStringList &arguments)
     auto logDebugOption = addOption({QStringLiteral("logdebug"), QApplication::translate("CommandLine", "Output debug-level messages in the log.")});
     auto debugOption = addOption({QStringLiteral("debug"), QApplication::translate("CommandLine", "Enable debug mode.")});
     addOption({QStringLiteral("cmd"), QApplication::translate("CommandLine", "Forward all arguments to the cmd client. This argument must be the first.")});
+    auto openInSolgestOption = QCommandLineOption{{QStringLiteral("open-in-solgest")}, QStringLiteral("Open the folder in SolGest"), QStringLiteral("path")};
+    openInSolgestOption.setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOption(openInSolgestOption);
+    auto solgestPublishOption = QCommandLineOption{{QStringLiteral("solgest-publish")}, QStringLiteral("Publish a future project"), QStringLiteral("path")};
+    solgestPublishOption.setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOption(solgestPublishOption);
 
     parser.process(arguments);
 
@@ -163,8 +175,24 @@ CommandLineOptions parseOptions(const QStringList &arguments)
         out.logDebug = true;
         out.debugMode = true;
     }
+    out.openInSolgest = parser.value(openInSolgestOption);
+    out.solgestPublish = parser.value(solgestPublishOption);
 
     return out;
+}
+
+void handleSolgestOptions(const CommandLineOptions &options)
+{
+    if (!options.openInSolgest.isEmpty()) {
+        if (auto *organizer = SolgestOrganizer::forPath(QDir::fromNativeSeparators(options.openInSolgest))) {
+            organizer->openInSolgest(QDir::fromNativeSeparators(options.openInSolgest));
+        }
+    }
+    if (!options.solgestPublish.isEmpty()) {
+        if (auto *organizer = SolgestOrganizer::forPath(QDir::fromNativeSeparators(options.solgestPublish))) {
+            organizer->publishFromShell(QDir::fromNativeSeparators(options.solgestPublish));
+        }
+    }
 }
 
 void showDowngradeDialog()
@@ -496,6 +524,7 @@ int main(int argc, char **argv)
                 if (options.quitInstance) {
                     qApp->quit();
                 }
+                handleSolgestOptions(options);
             }
         });
 
@@ -516,6 +545,10 @@ int main(int argc, char **argv)
         if (options.show) {
             ocApp->showSettings();
             // The user explicitly requested the settings dialog, so don't start the new-account wizard.
+        }
+        if (!options.openInSolgest.isEmpty() || !options.solgestPublish.isEmpty()) {
+            // avviato dal menu di Esplora file: si aspetta che gli account si colleghino
+            QTimer::singleShot(std::chrono::seconds(10), ocApp.get(), [options] { handleSolgestOptions(options); });
         }
 
         // Display the wizard if we don't have an account yet, and no other UI is showing.

@@ -135,6 +135,17 @@ public:
     void removeFolder(Folder *);
 
     /**
+     * Sposta la cartella di sincronizzazione  f in  newPath senza riscaricare i file: chiude la cartella
+     * (sincronizzazione, file su richiesta, registro locale), sposta la cartella sul disco se  moveOnDisk
+     * (altrimenti è già stata spostata) e la riapre nel posto nuovo con lo stesso registro locale.
+     * Se lo spostamento sul disco non riesce, la riapre dov'era.
+     *
+     * @returns la cartella riaperta in  newPath (un oggetto nuovo:  f non vale più), o nullptr se non è lì
+     *          (spostamento sul disco non riuscito: riaperta dov'era, o non riaperta).
+     */
+    Folder *relocateFolder(Folder *f, const QString &newPath, bool moveOnDisk);
+
+    /**
      * Returns the folder which the file or directory stored in path is in
      *
      * Optionally, the path relative to the found folder is returned in

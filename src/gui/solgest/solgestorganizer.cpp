@@ -1,0 +1,916 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: 2026 ESCO Energia
+
+#include "gui/solgest/solgestorganizer.h"
+
+#include "account.h"
+#include "accountstate.h"
+#include "application.h"
+#include "folder.h"
+#include "folderman.h"
+#include "gui/notifications/systemnotification.h"
+#include "gui/notifications/systemnotificationmanager.h"
+#include "gui/openfilemanager.h"
+#include "libsync/common/utility.h"
+#include "libsync/graphapi/space.h"
+#include "libsync/graphapi/spacesmanager.h"
+#include "libsync/networkjobs/jsonjob.h"
+#include "libsync/vfs/vfs.h"
+#include "theme.h"
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QJsonObject>
+#include <QLoggingCategory>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSettings>
+#include <QStandardPaths>
+
+#include <algorithm>
+
+using namespace Qt::Literals::StringLiterals;
+using namespace OCC;
+using namespace OCC::Solgest;
+
+Q_LOGGING_CATEGORY(lcSolgest, "gui.solgest", QtInfoMsg)
+
+namespace {
+
+// la lettura degli spazi è solo dal database di SolGest: una al minuto basta, più una subito quando cambia
+// l'elenco degli spazi o dopo un'azione dell'utente
+constexpr qint64 refreshIntervalMs = 55 * 1000;
+// dopo la creazione la cartella aspetta il suo spazio (creato dal giro di allineamento di SolGest, di solito
+// pochi secondi); oltre questo tempo torna a essere una cartella qualunque
+constexpr qint64 awaitSpaceMs = 10 * 60 * 1000;
+
+QList<SolgestOrganizer *> &registry()
+{
+    static QList<SolgestOrganizer *> list;
+    return list;
+}
+
+QString parentOf(const QString &path)
+{
+    return QFileInfo(QDir::cleanPath(path)).absolutePath();
+}
+
+QString nameOf(const QString &path)
+{
+    return QFileInfo(QDir::cleanPath(path)).fileName();
+}
+
+QString groupLabel(Group g)
+{
+    switch (g) {
+    case Group::Projects:
+        return Theme::instance()->projectSpacesFolderName();
+    case Group::FutureProjects:
+        return Theme::instance()->futureProjectSpacesFolderName();
+    case Group::Root:
+        return Theme::instance()->appNameGUI();
+    }
+    Q_UNREACHABLE();
+}
+
+QString refuseReason(LocalAction action)
+{
+    switch (action) {
+    case LocalAction::RefuseInProjects:
+        return QCoreApplication::translate(
+            "Solgest", "In «%1» non si creano cartelle: un impianto nasce da un progetto futuro o dai portali. Sposta la cartella altrove.")
+            .arg(Theme::instance()->projectSpacesFolderName());
+    case LocalAction::RefuseNoPlanPermission:
+        return QCoreApplication::translate("Solgest", "I progetti futuri li crea solo la Direzione.");
+    case LocalAction::RefuseNoFolderPermission:
+        return QCoreApplication::translate(
+            "Solgest", "Le cartelle di primo livello le crea solo l'amministratore della piattaforma. Mettila dentro una cartella che c'è già.");
+    case LocalAction::RefuseReservedName:
+        return QCoreApplication::translate(
+            "Solgest", "I nomi che iniziano con «%1» e un numero sono riservati ai progetti: il numero lo assegna SolGest. Scegli un altro nome.")
+            .arg(Theme::instance()->projectSpacePrefix());
+    case LocalAction::RefuseFile:
+        return QCoreApplication::translate("Solgest", "Qui vanno solo cartelle, quindi il file non si sincronizza. Spostalo dentro una cartella.");
+    default:
+        return {};
+    }
+}
+
+QString serverMessage(const JsonJob *job)
+{
+    const QString message = job->data().value("message"_L1).toString();
+    if (!message.isEmpty()) {
+        return message;
+    }
+    return QCoreApplication::translate("Solgest", "SolGest non ha risposto. Controlla la connessione e riprova.");
+}
+
+QMessageBox *questionBox(const QString &title, const QString &text, const QString &acceptLabel)
+{
+    auto *box = new QMessageBox(QMessageBox::Question, title, text);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setWindowFlag(Qt::WindowStaysOnTopHint);
+    box->addButton(acceptLabel, QMessageBox::AcceptRole);
+    box->setDefaultButton(box->addButton(QCoreApplication::translate("Solgest", "Annulla"), QMessageBox::RejectRole));
+    return box;
+}
+
+void showBox(QMessageBox *box)
+{
+    box->open();
+    box->raise();
+    box->activateWindow();
+}
+
+} // namespace
+
+SolgestOrganizer::SolgestOrganizer(AccountState *accountState)
+    : QObject(accountState)
+    , _accountState(accountState)
+{
+    registry().append(this);
+    _scanTimer.setSingleShot(true);
+    _scanTimer.setInterval(1500);
+    connect(&_scanTimer, &QTimer::timeout, this, &SolgestOrganizer::scan);
+    connect(&_watcher, &QFileSystemWatcher::directoryChanged, this, &SolgestOrganizer::scheduleScan);
+
+    auto *spaces = accountState->account()->spacesManager();
+    connect(spaces, &GraphApi::SpacesManager::updated, this, [this, spaces] {
+        QSet<QString> ids;
+        for (const auto *s : spaces->spaces()) {
+            ids.insert(s->id());
+        }
+        const bool changed = ids != _knownSpaceIds;
+        _knownSpaceIds = ids;
+        if (changed || QDateTime::currentMSecsSinceEpoch() - _lastRefreshMs > refreshIntervalMs) {
+            refreshSpaces();
+        } else {
+            reconcile();
+        }
+    });
+    connect(accountState, &AccountState::isConnectedChanged, this, [this] {
+        if (_accountState && _accountState->isConnected()) {
+            refreshSpaces();
+        }
+    });
+}
+
+SolgestOrganizer::~SolgestOrganizer()
+{
+    registry().removeAll(this);
+}
+
+const QList<SolgestOrganizer *> &SolgestOrganizer::all()
+{
+    return registry();
+}
+
+SolgestOrganizer *SolgestOrganizer::forPath(const QString &localPath)
+{
+    for (auto *o : registry()) {
+        const QString root = o->syncRoot();
+        if (root.isEmpty()) {
+            continue;
+        }
+        const QString clean = QDir::cleanPath(localPath);
+        if (samePath(clean, root) || clean.startsWith(root + '/'_L1, Utility::fsCaseSensitivity())) {
+            return o;
+        }
+    }
+    return nullptr;
+}
+
+QString SolgestOrganizer::syncRoot() const
+{
+    if (!_accountState || !_accountState->account()->hasDefaultSyncRoot()) {
+        return {};
+    }
+    return QDir::cleanPath(_accountState->account()->defaultSyncRoot());
+}
+
+QList<Folder *> SolgestOrganizer::accountFolders() const
+{
+    QList<Folder *> out;
+    for (auto *f : FolderMan::instance()->folders()) {
+        if (f->accountState() == _accountState) {
+            out.append(f);
+        }
+    }
+    return out;
+}
+
+Folder *SolgestOrganizer::folderForSpace(const QString &spaceId) const
+{
+    for (auto *f : accountFolders()) {
+        if (f->spaceId() == spaceId) {
+            return f;
+        }
+    }
+    return nullptr;
+}
+
+Folder *SolgestOrganizer::folderAtPath(const QString &path) const
+{
+    for (auto *f : FolderMan::instance()->folders()) {
+        if (samePath(f->cleanPath(), path)) {
+            return f;
+        }
+    }
+    return nullptr;
+}
+
+// --- Lettura degli spazi e riallineamento ------------------------------------------------------------------
+
+void SolgestOrganizer::refreshSpaces()
+{
+    if (_refreshRunning || !_accountState || !_accountState->isConnected()) {
+        return;
+    }
+    _refreshRunning = true;
+    _lastRefreshMs = QDateTime::currentMSecsSinceEpoch();
+    auto account = _accountState->account();
+    auto *job = new JsonJob(account, account->url(), u"/api/docs/spaces"_s, "GET", QNetworkRequest{}, this);
+    connect(job, &JsonJob::finishedSignal, this, [this, job] {
+        _refreshRunning = false;
+        const int status = job->httpStatusCode();
+        if (status == 200) {
+            _info = SpacesInfo::fromJson(job->data());
+            _apiState = ApiState::Available;
+        } else if (status == 404) {
+            // server senza l'API delle cartelle: si resta alla regola del prefisso, niente azioni locali
+            _info.reset();
+            _apiState = ApiState::Missing;
+        } else {
+            qCWarning(lcSolgest) << u"Lettura degli spazi di SolGest non riuscita:" << status << job->errorString();
+        }
+        reconcile();
+    });
+    job->start();
+}
+
+void SolgestOrganizer::reconcile()
+{
+    if (syncRoot().isEmpty() || !_accountState) {
+        return;
+    }
+    ensureGroupFolders();
+    if (_apiState != ApiState::Unknown) {
+        addMissingSpaces();
+        moveMisplacedFolders();
+    }
+    updateWatcher();
+    writeShellRegistration();
+    scheduleScan();
+}
+
+void SolgestOrganizer::ensureGroupFolders()
+{
+    QDir().mkpath(groupPath(syncRoot(), Group::Projects));
+    if (_info && _info->canPlan) {
+        QDir().mkpath(groupPath(syncRoot(), Group::FutureProjects));
+    }
+}
+
+void SolgestOrganizer::addMissingSpaces()
+{
+    const QString root = syncRoot();
+    const auto uuid = _accountState->account()->uuid();
+    for (const auto *space : _accountState->account()->spacesManager()->spaces()) {
+        if (space->disabled() || folderForSpace(space->id())) {
+            continue;
+        }
+        const auto group = groupForSpace(space->id(), space->displayName(), _info);
+        if (!group) {
+            continue;
+        }
+        const QString parent = groupPath(root, *group);
+        const QString named = parent + '/'_L1 + space->displayName();
+        const QFileInfo existing(named);
+        if (existing.isDir() && !folderAtPath(named)) {
+            if (_busy.contains(named)) {
+                continue;
+            }
+            // cartella creata dall'utente e rinominata con il nome dato da SolGest: si collega con i suoi file
+            qCInfo(lcSolgest) << u"Collego la cartella" << named << u"allo spazio" << space->id();
+            _awaitingSpace.remove(named);
+            unblock(named);
+            addSpace(space, named);
+            continue;
+        }
+        addSpace(space, FolderMan::findGoodPathForNewSyncFolder(parent, space->displayName(), FolderMan::NewFolderType::SpacesFolder, uuid));
+    }
+}
+
+void SolgestOrganizer::addSpace(const GraphApi::Space *space, const QString &localPath)
+{
+    qCInfo(lcSolgest) << u"Aggiungo lo spazio" << space->displayName() << u"in" << localPath;
+    const auto drive = space->drive();
+    auto def = FolderDefinition{_accountState->account()->uuid(), QUrl(drive.getRoot().getWebDavUrl()), drive.getRoot().getId(), space->displayName()};
+    def.setLocalPath(localPath);
+    const bool useVfs = VfsPluginManager::instance().bestAvailableVfsMode() != Vfs::Mode::Off;
+    if (auto *folder = FolderMan::instance()->addFolderFromWizard(_accountState, std::move(def), useVfs)) {
+        folder->setPriority(space->priority());
+    }
+}
+
+void SolgestOrganizer::moveMisplacedFolders()
+{
+    const QString root = syncRoot();
+    for (auto *f : accountFolders()) {
+        const auto *space = f->space();
+        const QString path = f->cleanPath();
+        if (!space || _busy.contains(path) || !QFileInfo(path).isDir()) {
+            continue;
+        }
+        const auto wanted = groupForSpace(space->id(), space->displayName(), _info);
+        const auto current = groupOfParent(root, parentOf(path));
+        // cartelle scelte a mano fuori dai tre gruppi: restano dove sono
+        if (!wanted || !current || *wanted == *current) {
+            continue;
+        }
+        const QString target = groupPath(root, *wanted) + '/'_L1 + nameOf(path);
+        if (QFileInfo::exists(target)) {
+            qCWarning(lcSolgest) << u"Non sposto" << path << u": c'è già" << target;
+            continue;
+        }
+        qCInfo(lcSolgest) << u"Lo spazio" << space->displayName() << u"cambia gruppo:" << path << u"->" << target;
+        if (FolderMan::instance()->relocateFolder(f, target, true)) {
+            notify(tr("«%1» è in «%2»").arg(nameOf(target), groupLabel(*wanted)),
+                tr("SolGest ha spostato la cartella. I file sono gli stessi, niente da scaricare di nuovo."));
+        }
+    }
+}
+
+void SolgestOrganizer::updateWatcher()
+{
+    QStringList wanted;
+    for (const auto g : {Group::Root, Group::Projects, Group::FutureProjects}) {
+        const QString p = groupPath(syncRoot(), g);
+        if (QFileInfo(p).isDir()) {
+            wanted.append(p);
+        }
+    }
+    const QStringList watched = _watcher.directories();
+    for (const auto &p : watched) {
+        if (!wanted.contains(p)) {
+            _watcher.removePath(p);
+        }
+    }
+    for (const auto &p : wanted) {
+        if (!watched.contains(p)) {
+            _watcher.addPath(p);
+        }
+    }
+}
+
+// --- Scansione delle cartelle locali -------------------------------------------------------------------------
+
+void SolgestOrganizer::scheduleScan()
+{
+    _scanTimer.start();
+}
+
+void SolgestOrganizer::scan()
+{
+    if (syncRoot().isEmpty() || _apiState != ApiState::Available) {
+        return;
+    }
+    handleMissingRoots();
+    handleNewItems();
+    updateWatcher();
+}
+
+void SolgestOrganizer::handleMissingRoots()
+{
+    const QString root = syncRoot();
+    QSet<QString> stillMissing;
+    for (auto *f : accountFolders()) {
+        const QString path = f->cleanPath();
+        if (_busy.contains(path) || QFileInfo::exists(path) || !groupOfParent(root, parentOf(path))) {
+            continue;
+        }
+        // una cartella appena sparita può essere uno spostamento ancora in corso: si decide alla scansione dopo
+        if (!_missingOnce.contains(path)) {
+            stillMissing.insert(path);
+            scheduleScan();
+            continue;
+        }
+        const QString name = nameOf(path);
+        const QString journal = QFileInfo(f->journalDb()->databaseFilePath()).fileName();
+
+        // dov'è finita? si cerca una cartella nuova con dentro il registro locale di ESCO Docs
+        QString found;
+        for (const auto g : {Group::Projects, Group::FutureProjects, Group::Root}) {
+            const QDir dir(groupPath(root, g));
+            for (const auto &entry : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System)) {
+                const QString candidate = QDir::cleanPath(entry.absoluteFilePath());
+                if (folderAtPath(candidate) || !QFileInfo::exists(candidate + '/'_L1 + journal)) {
+                    continue;
+                }
+                // a parità, vince la cartella con lo stesso nome (spostata) su quella con un altro nome (rinominata)
+                if (found.isEmpty() || entry.fileName().compare(name, Utility::fsCaseSensitivity()) == 0) {
+                    found = candidate;
+                }
+            }
+        }
+
+        const auto *entry = _info ? _info->entry(f->spaceId()) : nullptr;
+        if (!found.isEmpty()) {
+            const bool isPublishMove =
+                entry && entry->kind == SpaceKind::FutureProject && samePath(parentOf(found), groupPath(root, Group::Projects)) && nameOf(found) == name;
+            if (isPublishMove) {
+                askPublish(f, found);
+            } else {
+                moveBack(found, path,
+                    tr("Le cartelle dei progetti e le cartelle condivise non si rinominano e non si spostano: nome e posto li decide SolGest. "
+                       "«%1» è tornata al suo posto.")
+                        .arg(name));
+            }
+            continue;
+        }
+
+        // rinominata la cartella del gruppo («Progetti», «Progetti futuri»)?
+        const QString groupDir = parentOf(path);
+        if (!QFileInfo::exists(groupDir)) {
+            const QDir rootDir(root);
+            bool restored = false;
+            for (const auto &renamed : rootDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                if (QFileInfo::exists(renamed.absoluteFilePath() + '/'_L1 + name + '/'_L1 + journal) && !folderAtPath(renamed.absoluteFilePath())) {
+                    moveBack(QDir::cleanPath(renamed.absoluteFilePath()), groupDir,
+                        tr("«%1» non si rinomina: raccoglie le cartelle di SolGest. È tornata com'era.").arg(nameOf(groupDir)));
+                    restored = true;
+                    break;
+                }
+            }
+            if (restored) {
+                continue;
+            }
+        }
+
+        // eliminata: i file sono ancora sul server, la cartella si rimette con il prossimo riallineamento
+        qCInfo(lcSolgest) << u"Cartella dello spazio eliminata dal PC:" << path;
+        notify(tr("«%1» è tornata").arg(name),
+            tr("Le cartelle dei progetti e le cartelle condivise non si eliminano dal PC. I file sono ancora sul server: ESCO Docs rimette la "
+               "cartella."));
+        FolderMan::instance()->removeFolder(f);
+        QTimer::singleShot(0, this, &SolgestOrganizer::reconcile);
+    }
+    _missingOnce = stillMissing;
+}
+
+void SolgestOrganizer::handleNewItems()
+{
+    const QString root = syncRoot();
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (auto it = _awaitingSpace.begin(); it != _awaitingSpace.end();) {
+        it = (now - it.value() > awaitSpaceMs || !QFileInfo::exists(it.key())) ? _awaitingSpace.erase(it) : std::next(it);
+    }
+    // non sincronizzati spostati altrove dall'utente: non sono più affar nostro
+    for (const auto &path : _blocked.keys()) {
+        if (!QFileInfo::exists(path)) {
+            _blocked.remove(path);
+        }
+    }
+    for (const auto &path : QSet<QString>(_waitingForName)) {
+        if (!QFileInfo::exists(path)) {
+            _waitingForName.remove(path);
+        }
+    }
+    for (auto it = _renameLater.begin(); it != _renameLater.end();) {
+        const QString from = it.key();
+        const QString to = parentOf(from) + '/'_L1 + it.value();
+        if (!QFileInfo::exists(from)) {
+            it = _renameLater.erase(it);
+        } else if (QDir().rename(from, to)) {
+            _awaitingSpace.insert(to, now);
+            it = _renameLater.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    const QStringList groupNames = {Theme::instance()->projectSpacesFolderName(), Theme::instance()->futureProjectSpacesFolderName()};
+    for (const auto g : {Group::Root, Group::Projects, Group::FutureProjects}) {
+        const QDir dir(groupPath(root, g));
+        if (!dir.exists()) {
+            continue;
+        }
+        for (const auto &entry : dir.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System)) {
+            const QString path = QDir::cleanPath(entry.absoluteFilePath());
+            const QString name = entry.fileName();
+            if (isIgnoredEntry(name) || (g == Group::Root && groupNames.contains(name, Utility::fsCaseSensitivity())) || folderAtPath(path)
+                || _busy.contains(path) || _awaitingSpace.contains(path) || _renameLater.contains(path)) {
+                continue;
+            }
+            // sync root che manca alla scansione precedente e ricompare spostata: se ne occupa handleMissingRoots
+            if (entry.isDir() && QFileInfo::exists(path + "/.sync_.db"_L1)) {
+                continue;
+            }
+            handleNewItem(g, path, entry.isDir());
+        }
+    }
+}
+
+void SolgestOrganizer::handleNewItem(Group group, const QString &path, bool isDir)
+{
+    const QString name = nameOf(path);
+    const auto action = actionForNewItem(group, isDir, name, *_info);
+    switch (action) {
+    case LocalAction::CreateFutureProject:
+        unblock(path);
+        askCreateFutureProject(path);
+        return;
+    case LocalAction::CreateRootFolder:
+        unblock(path);
+        askCreateRootFolder(path);
+        return;
+    case LocalAction::WaitForName:
+        // la prima volta l'utente sta probabilmente ancora scrivendo il nome; se resta così, glielo si dice
+        if (_waitingForName.contains(path)) {
+            block(path,
+                group == Group::FutureProjects ? tr("Dai un nome alla cartella: diventerà il nome del progetto futuro.")
+                                               : tr("Dai un nome alla cartella: diventerà il nome della cartella condivisa."));
+        } else {
+            // si riguarda al prossimo riallineamento (circa mezzo minuto), non subito: Esplora file crea la
+            // cartella con il nome proposto e l'utente lo cambia nei secondi dopo
+            _waitingForName.insert(path);
+        }
+        return;
+    case LocalAction::WaitForSpace:
+        _awaitingSpace.insert(path, QDateTime::currentMSecsSinceEpoch());
+        refreshSpaces();
+        return;
+    default:
+        block(path, refuseReason(action));
+        return;
+    }
+}
+
+// --- Creazione dalle cartelle --------------------------------------------------------------------------------
+
+void SolgestOrganizer::askCreateFutureProject(const QString &path)
+{
+    const QString name = nameOf(path).trimmed();
+    _busy.insert(path);
+    auto *box = questionBox(tr("Nuovo progetto futuro"),
+        tr("Creare il progetto futuro «%1»?\n\nSolGest gli dà il prossimo numero di progetto e la cartella prende il nome completo "
+           "(«%2…-%1»). Finché non viene pubblicato lo vedono solo la Direzione e l'amministratore della piattaforma.")
+            .arg(name, Theme::instance()->projectSpacePrefix()),
+        tr("Crea progetto futuro"));
+    connect(box, &QMessageBox::finished, this, [this, box, path, name] {
+        if (box->buttonRole(box->clickedButton()) != QMessageBox::AcceptRole || !_accountState) {
+            _busy.remove(path);
+            block(path, tr("Il progetto non è stato creato: la cartella resta solo sul PC. Rinominala per riprovare."));
+            return;
+        }
+        auto account = _accountState->account();
+        auto *job = new JsonJob(account, account->url(), u"/api/plants/future"_s, "POST", QJsonObject{{u"name"_s, name}}, QNetworkRequest{}, this);
+        connect(job, &JsonJob::finishedSignal, this, [this, job, path] {
+            _busy.remove(path);
+            if (job->httpStatusCode() == 201) {
+                createdOnServer(path, job->data().value("name"_L1).toString());
+            } else {
+                block(path, tr("Progetto non creato: %1").arg(serverMessage(job)));
+            }
+        });
+        job->start();
+    });
+    showBox(box);
+}
+
+void SolgestOrganizer::askCreateRootFolder(const QString &path)
+{
+    const QString name = nameOf(path).trimmed();
+    _busy.insert(path);
+    auto *box = questionBox(tr("Nuova cartella condivisa"),
+        tr("Creare la cartella condivisa «%1»?\n\nChi può entrarci lo scegli nella pagina Documenti di SolGest («Chi può entrare»). "
+           "All'inizio la vedi solo tu.")
+            .arg(name),
+        tr("Crea cartella"));
+    connect(box, &QMessageBox::finished, this, [this, box, path, name] {
+        if (box->buttonRole(box->clickedButton()) != QMessageBox::AcceptRole || !_accountState) {
+            _busy.remove(path);
+            block(path, tr("La cartella non è stata creata in SolGest: resta solo sul PC. Rinominala per riprovare."));
+            return;
+        }
+        auto account = _accountState->account();
+        auto *job = new JsonJob(account, account->url(), u"/api/admin/docs/folders"_s, "POST", QJsonObject{{u"name"_s, name}}, QNetworkRequest{}, this);
+        connect(job, &JsonJob::finishedSignal, this, [this, job, path] {
+            _busy.remove(path);
+            if (job->httpStatusCode() == 201) {
+                createdOnServer(path, job->data().value("name"_L1).toString());
+            } else {
+                block(path, tr("Cartella non creata: %1").arg(serverMessage(job)));
+            }
+        });
+        job->start();
+    });
+    showBox(box);
+}
+
+void SolgestOrganizer::createdOnServer(const QString &path, const QString &serverName)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    QString target = path;
+    if (!serverName.isEmpty() && serverName != nameOf(path)) {
+        target = parentOf(path) + '/'_L1 + serverName;
+        if (!QDir().rename(path, target)) {
+            // un file aperto dentro la cartella impedisce di rinominarla: si riprova a ogni scansione
+            _renameLater.insert(path, serverName);
+            notify(tr("Chiudi i file aperti in «%1»").arg(nameOf(path)),
+                tr("SolGest l'ha creata con il nome «%1»: ESCO Docs la rinomina e la sincronizza appena i file sono chiusi.").arg(serverName));
+            refreshSpaces();
+            return;
+        }
+    }
+    _awaitingSpace.insert(target, now);
+    notify(tr("«%1» creata in SolGest").arg(nameOf(target)), tr("La cartella si sincronizza tra pochi secondi, con i file che ci hai messo."));
+    // lo spazio nuovo arriva prima se si rileggono subito gli spazi di OpenCloud e di SolGest
+    _accountState->account()->spacesManager()->refresh();
+    refreshSpaces();
+}
+
+// --- Pubblicazione ---------------------------------------------------------------------------------------------
+
+void SolgestOrganizer::askPublish(Folder *future, const QString &movedTo)
+{
+    const QString oldPath = future->cleanPath();
+    const QString spaceId = future->spaceId();
+    const QString name = nameOf(oldPath);
+    _busy.insert(oldPath);
+    _busy.insert(movedTo);
+    auto *box = questionBox(tr("Pubblicare «%1»?").arg(name),
+        tr("Pubblicare il progetto? Diventerà visibile a tutti in Panoramica e la cartella passerà in Progetti con lo stesso numero."), tr("Pubblica"));
+    connect(box, &QMessageBox::finished, this, [this, box, oldPath, movedTo, spaceId] {
+        if (box->buttonRole(box->clickedButton()) != QMessageBox::AcceptRole) {
+            _busy.remove(oldPath);
+            _busy.remove(movedTo);
+            moveBack(movedTo, oldPath, tr("Il progetto non è stato pubblicato: la cartella è tornata in «%1».").arg(groupLabel(Group::FutureProjects)));
+            return;
+        }
+        publish(spaceId, movedTo, oldPath);
+    });
+    showBox(box);
+}
+
+void SolgestOrganizer::publishFromShell(const QString &futureFolderPath)
+{
+    const QString path = QDir::cleanPath(futureFolderPath);
+    auto *f = folderAtPath(path);
+    const auto *entry = (f && _info) ? _info->entry(f->spaceId()) : nullptr;
+    if (!entry || entry->kind != SpaceKind::FutureProject) {
+        notify(tr("Pubblicazione non riuscita: riprova."), tr("ESCO Docs non riconosce «%1» come progetto futuro.").arg(nameOf(path)));
+        return;
+    }
+    // Esplora file non ha spostato niente: la cartella si sposta dopo la risposta di SolGest
+    _busy.insert(path);
+    publish(f->spaceId(), path, path);
+}
+
+void SolgestOrganizer::publish(const QString &spaceId, const QString &currentPath, const QString &registeredPath)
+{
+    const auto *entry = _info ? _info->entry(spaceId) : nullptr;
+    auto done = [this, currentPath, registeredPath] {
+        _busy.remove(currentPath);
+        _busy.remove(registeredPath);
+    };
+    if (!entry || !_accountState) {
+        done();
+        moveBack(currentPath, registeredPath, tr("Pubblicazione non riuscita: riprova."));
+        return;
+    }
+    auto account = _accountState->account();
+    auto *job = new JsonJob(account, account->url(), u"/api/plants/%1/publish"_s.arg(entry->plantId), "POST", QJsonObject{}, QNetworkRequest{}, this);
+    connect(job, &JsonJob::finishedSignal, this, [this, job, spaceId, currentPath, registeredPath, done] {
+        done();
+        if (job->httpStatusCode() != 200) {
+            moveBack(currentPath, registeredPath, tr("Pubblicazione non riuscita: %1").arg(serverMessage(job)));
+            return;
+        }
+        if (_info) {
+            _info->bySpace[spaceId].kind = SpaceKind::Project;
+        }
+        const QString target = groupPath(syncRoot(), Group::Projects) + '/'_L1 + nameOf(registeredPath);
+        if (auto *f = folderForSpace(spaceId)) {
+            // spostata dall'utente: si aggiorna solo il posto; dal gestore di copia: la sposta ESCO Docs
+            const bool moveOnDisk = samePath(currentPath, registeredPath);
+            FolderMan::instance()->relocateFolder(f, target, moveOnDisk);
+        }
+        notify(tr("«%1» pubblicato").arg(nameOf(target)), tr("Ora lo vedono tutti in Panoramica e la cartella è in «%1».").arg(groupLabel(Group::Projects)));
+        refreshSpaces();
+    });
+    job->start();
+}
+
+void SolgestOrganizer::moveBack(const QString &from, const QString &to, const QString &message)
+{
+    if (samePath(from, to)) {
+        notify(nameOf(to), message);
+        return;
+    }
+    if (QDir().rename(from, to)) {
+        notify(nameOf(to), message);
+    } else {
+        qCWarning(lcSolgest) << u"Non riesco a rimettere" << from << u"in" << to;
+        notify(tr("Rimetti «%1» al suo posto").arg(nameOf(to)),
+            tr("%1\n\nESCO Docs non è riuscito a spostarla (forse c'è un file aperto): riportala a mano in «%2».").arg(message, parentOf(to)), from);
+    }
+}
+
+// --- Cartelle non ammesse ------------------------------------------------------------------------------------
+
+void SolgestOrganizer::block(const QString &path, const QString &reason)
+{
+    if (_blocked.value(path) == reason) {
+        return;
+    }
+    qCInfo(lcSolgest) << u"Non sincronizzata:" << path << reason;
+    _blocked.insert(path, reason);
+    notify(tr("«%1» non si sincronizza").arg(nameOf(path)), reason, path);
+}
+
+void SolgestOrganizer::unblock(const QString &path)
+{
+    _blocked.remove(path);
+    _waitingForName.remove(path);
+}
+
+void SolgestOrganizer::moveBlockedElsewhere(const QString &path)
+{
+    const QString start = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const QString destDir = QFileDialog::getExistingDirectory(nullptr, tr("Dove spostare «%1»?").arg(nameOf(path)), start);
+    if (destDir.isEmpty()) {
+        return;
+    }
+    QString dest = QDir::cleanPath(destDir) + '/'_L1 + nameOf(path);
+    for (int i = 2; QFileInfo::exists(dest); ++i) {
+        dest = QDir::cleanPath(destDir) + '/'_L1 + u"%1 (%2)"_s.arg(nameOf(path)).arg(i);
+    }
+    if (!QDir().rename(path, dest)) {
+        QMessageBox::warning(nullptr, Theme::instance()->appNameGUI(),
+            tr("Non sono riuscito a spostare «%1» (forse un file è aperto, o la destinazione è su un altro disco). Spostala a mano con Esplora file.")
+                .arg(nameOf(path)));
+        return;
+    }
+    unblock(path);
+    showInFileManager(dest);
+}
+
+void SolgestOrganizer::notify(const QString &title, const QString &text, const QString &pathForAction)
+{
+    SystemNotificationRequest request(title, text, Theme::instance()->applicationIcon());
+    const QString moveLabel = tr("Sposta…");
+    const QString showLabel = tr("Mostra");
+    if (!pathForAction.isEmpty()) {
+        request.setButtons({moveLabel, showLabel});
+    }
+    if (auto *n = ocApp()->systemNotificationManager()->notify(std::move(request)); n && !pathForAction.isEmpty()) {
+        connect(n, &SystemNotification::buttonClicked, this, [this, pathForAction, moveLabel](const QString &button) {
+            if (button == moveLabel) {
+                moveBlockedElsewhere(pathForAction);
+            } else {
+                showInFileManager(pathForAction);
+            }
+        });
+    }
+}
+
+// --- Apri in SolGest e menu ----------------------------------------------------------------------------------
+
+void SolgestOrganizer::openInSolgest(const QString &localPath)
+{
+    const QUrl server = _accountState->account()->url();
+    QString relative;
+    auto *f = FolderMan::instance()->folderForPath(QDir::cleanPath(localPath), &relative);
+    const auto *entry = (f && _info) ? _info->entry(f->spaceId()) : nullptr;
+    QUrl url;
+    if (entry) {
+        QString rel = u"/"_s + relative;
+        if (QFileInfo(localPath).isFile()) {
+            rel = rel.left(rel.lastIndexOf('/'_L1));
+        }
+        while (rel.size() > 1 && rel.endsWith('/'_L1)) {
+            rel.chop(1);
+        }
+        url = siteUrl(server, *entry, rel.isEmpty() ? u"/"_s : rel);
+    } else {
+        url = server;
+        url.setPath(u"/documenti"_s);
+    }
+    qCInfo(lcSolgest) << u"Apri in SolGest:" << localPath << url;
+    QDesktopServices::openUrl(url);
+}
+
+void SolgestOrganizer::addMenuEntries(QMenu *menu)
+{
+    if (!_accountState) {
+        return;
+    }
+    auto *open = menu->addMenu(tr("Apri in SolGest"));
+    open->addAction(tr("Documenti"), this, [this] { openInSolgest(syncRoot()); });
+    if (_info) {
+        QList<std::pair<QString, QString>> entries; // etichetta, percorso
+        for (auto *f : accountFolders()) {
+            if (const auto *e = _info->entry(f->spaceId())) {
+                const QString prefix = e->kind == SpaceKind::FutureProject ? tr("Progetto futuro · ") : QString();
+                entries.append({prefix + nameOf(f->cleanPath()), f->cleanPath()});
+            }
+        }
+        std::sort(entries.begin(), entries.end(), [](const auto &a, const auto &b) { return a.first.localeAwareCompare(b.first) < 0; });
+        if (!entries.isEmpty()) {
+            open->addSeparator();
+        }
+        for (const auto &[label, path] : entries) {
+            open->addAction(label, this, [this, path] { openInSolgest(path); });
+        }
+    }
+    if (!_blocked.isEmpty()) {
+        auto *blocked = menu->addMenu(tr("Non sincronizzate (%1)").arg(_blocked.size()));
+        for (auto it = _blocked.cbegin(); it != _blocked.cend(); ++it) {
+            const QString path = it.key();
+            auto *item = blocked->addMenu(nameOf(path));
+            item->setToolTipsVisible(true);
+            auto *reason = item->addAction(it.value());
+            reason->setEnabled(false);
+            item->addSeparator();
+            item->addAction(tr("Mostra in Esplora file"), this, [path] { showInFileManager(path); });
+            item->addAction(tr("Sposta…"), this, [this, path] { moveBlockedElsewhere(path); });
+        }
+    }
+}
+
+// --- Registrazione in Esplora file (Windows) ------------------------------------------------------------------
+
+void SolgestOrganizer::writeShellRegistration()
+{
+#ifdef Q_OS_WIN
+    const QString base = uR"(HKEY_CURRENT_USER\Software\%1\%2)"_s.arg(Theme::instance()->vendor(), Theme::instance()->appNameGUI());
+
+    // cartelle protette di questo account, lette dal gestore di copia a ogni operazione di Esplora file
+    QSettings protectedPaths(uR"(%1\Protected\%2)"_s.arg(base, _accountState->account()->uuid().toString(QUuid::WithoutBraces)), QSettings::NativeFormat);
+    protectedPaths.remove(QString());
+    const QString root = syncRoot();
+    QStringList items = {u"root|"_s + QDir::toNativeSeparators(root), u"group:projects|"_s + QDir::toNativeSeparators(groupPath(root, Group::Projects)),
+        u"group:future|"_s + QDir::toNativeSeparators(groupPath(root, Group::FutureProjects))};
+    for (auto *f : accountFolders()) {
+        const auto *e = _info ? _info->entry(f->spaceId()) : nullptr;
+        const QString kind = !e                   ? u"space:other"_s
+            : e->kind == SpaceKind::FutureProject ? u"space:future"_s
+            : e->kind == SpaceKind::Project       ? u"space:project"_s
+                                                  : u"space:folder"_s;
+        items.append(kind + '|'_L1 + QDir::toNativeSeparators(f->cleanPath()));
+    }
+    for (int i = 0; i < items.size(); ++i) {
+        protectedPaths.setValue(u"item%1"_s.arg(i), items.at(i));
+    }
+
+    // «Apri in SolGest» nel menu del tasto destro delle cartelle dentro le radici di ESCO Docs
+    QStringList conditions;
+    for (const auto *o : registry()) {
+        if (const QString r = o->syncRoot(); !r.isEmpty()) {
+            conditions.append(uR"(System.ItemPathDisplay:~<"%1")"_s.arg(QDir::toNativeSeparators(r)));
+        }
+    }
+    const QString exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+    QSettings verb(uR"(HKEY_CURRENT_USER\Software\Classes\Directory\shell\%1.OpenInSolgest)"_s.arg(Theme::instance()->appName()), QSettings::NativeFormat);
+    verb.setValue(u"Default"_s, tr("Apri in SolGest"));
+    verb.setValue(u"Icon"_s, u"%1,0"_s.arg(exe));
+    verb.setValue(u"AppliesTo"_s, conditions.join(u" OR "_s));
+    verb.setValue(u"command/Default"_s, uR"("%1" --open-in-solgest "%2")"_s.arg(exe, u"%1"_s));
+
+    // gestore di copia: Esplora file chiede a lui prima di rinominare, spostare o eliminare una cartella.
+    // Esplora file tiene la DLL caricata finché non si riavvia: se ne registra una copia con un nome per
+    // versione fuori dalla cartella del programma, così l'installer di una versione nuova può sempre
+    // sostituire i suoi file.
+    const QFileInfo original(QCoreApplication::applicationDirPath() + u"/escodocs_copyhook.dll"_s);
+    if (original.exists()) {
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + u"/copyhook"_s;
+        const QString copy = u"%1/escodocs_copyhook-%2-%3.dll"_s.arg(dir).arg(original.size()).arg(original.lastModified().toMSecsSinceEpoch());
+        QDir().mkpath(dir);
+        if (!QFileInfo::exists(copy) && !QFile::copy(original.absoluteFilePath(), copy)) {
+            qCWarning(lcSolgest) << u"Copia del gestore di copia non riuscita:" << copy;
+            return;
+        }
+        // le copie vecchie si cancellano quando Esplora file non le usa più
+        for (const auto &old : QDir(dir).entryInfoList({u"escodocs_copyhook-*.dll"_s}, QDir::Files)) {
+            if (!samePath(old.absoluteFilePath(), copy)) {
+                QFile::remove(old.absoluteFilePath());
+            }
+        }
+        const QString dll = QDir::toNativeSeparators(copy);
+        const QString clsid = u"{8E5C3F4A-2B7D-4E61-9C1A-5D3F7B2E9A41}"_s;
+        QSettings server(uR"(HKEY_CURRENT_USER\Software\Classes\CLSID\%1)"_s.arg(clsid), QSettings::NativeFormat);
+        server.setValue(u"Default"_s, u"%1 Copy Hook"_s.arg(Theme::instance()->appNameGUI()));
+        server.setValue(u"InprocServer32/Default"_s, dll);
+        server.setValue(u"InprocServer32/ThreadingModel"_s, u"Apartment"_s);
+        QSettings(uR"(HKEY_CURRENT_USER\Software\Classes\Directory\shellex\CopyHookHandlers\%1)"_s.arg(Theme::instance()->appName()), QSettings::NativeFormat)
+            .setValue(u"Default"_s, clsid);
+    }
+#endif
+}
