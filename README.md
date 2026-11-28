@@ -76,3 +76,23 @@ OpenCloud Desktop:
 Per compilare in locale servono Visual Studio 2022 e Craft, seguendo `PACKAGING.md` e la
 documentazione di Craft, con il pacchetto `escodocs/esco-docs-desktop` al posto di
 `opencloud/opencloud-desktop`.
+
+### Pulizia dopo i test su Windows
+
+I test con i file su richiesta (modalità cfapi) registrano in Windows delle cartelle di prova con
+il nome `OC-TEST!…`. Se un test si interrompe (per esempio quando più test registrano cartelle
+nello stesso istante ed esce l'errore `0x80070103`), la registrazione resta e può comparire una
+voce «OC-TEST» nel pannello di navigazione di Esplora file. Per toglierle, da PowerShell
+dell'utente (non serve l'amministratore):
+
+```powershell
+$null = [Windows.Storage.Provider.StorageProviderSyncRootManager,Windows.Storage.Provider,ContentType=WindowsRuntime]
+Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager' |
+  Where-Object PSChildName -like 'OC-TEST!*' |
+  ForEach-Object { try { [Windows.Storage.Provider.StorageProviderSyncRootManager]::Unregister($_.PSChildName) } catch {} }
+Get-ChildItem $env:TEMP -Directory -Filter 'OpenCloud-unit-test-*' | Remove-Item -Recurse -Force
+```
+
+Restano a volte chiavi vuote `OC-TEST!…` in `HKLM`, residui di registrazioni non riuscite: non
+fanno nulla e si possono cancellare solo come amministratore. Se i test cfapi falliscono con
+`0x80070103`, rilanciarli uno alla volta: da soli passano.
