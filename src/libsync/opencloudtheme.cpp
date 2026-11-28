@@ -28,7 +28,8 @@ OpenCloudTheme::OpenCloudTheme()
 
 QColor OpenCloudTheme::wizardHeaderBackgroundColor() const
 {
-    return QColor("#20434F");
+    // colori del marchio ESCO
+    return QColor("#123D22");
 }
 
 QColor OpenCloudTheme::wizardHeaderTitleColor() const
@@ -43,11 +44,11 @@ QIcon OpenCloudTheme::wizardHeaderLogo() const
 
 QmlButtonColor OpenCloudTheme::primaryButtonColor() const
 {
-    return {"#E2BAFF", "#19353F", "#DADADA"};
+    return {"#6AB773", "#0F2E1A", "#DADADA"};
 }
 
 QmlButtonColor OpenCloudTheme::secondaryButtonColor() const
 {
-    return {"#CA8DF5", "#19353F", "#B0B0B0"};
+    return {"#3F9D5C", "#FFFFFF", "#B0B0B0"};
 }
 }

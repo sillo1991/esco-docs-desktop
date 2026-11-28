@@ -360,7 +360,7 @@ void OCC::CfApiWrapper::registerSyncRoot(const VfsSetupParams &params, const std
                 info.Path(result.GetResults());
 
                 // displayed when an error occurs "Make sure OpenCloud is running on your PC, try again." and in the trash bin etc.
-                const QString displayname = u"%1: %2"_s.arg(params.providerName, params.folderDisplayName());
+                const QString displayname = u"%1: %2"_s.arg(params.providerDisplayName, params.folderDisplayName());
                 info.DisplayNameResource(reinterpret_cast<const wchar_t *>(displayname.utf16()));
 
                 info.IconResource(reinterpret_cast<const wchar_t *>(iconPath.utf16()));

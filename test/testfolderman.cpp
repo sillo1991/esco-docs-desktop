@@ -14,6 +14,7 @@
 #include "account.h"
 #include "accountstate.h"
 #include "configfile.h"
+#include "theme.h"
 
 #include "testutils/testutils.h"
 
@@ -215,6 +216,30 @@ private Q_SLOTS:
         // normalise the name
         QCOMPARE(folderman->findGoodPathForNewSyncFolder(dirPath, QStringLiteral("            Bo:*<>!b          "), folderType, uuid),
             QString(dirPath + QStringLiteral("/Bo____!b")));
+    }
+
+    void testProjectSpacesGoToProjectsFolder()
+    {
+        const QString prefix = Theme::instance()->projectSpacePrefix();
+        if (prefix.isEmpty()) {
+            QSKIP("Il marchio non definisce un prefisso per gli spazi di progetto");
+        }
+        TestUtils::folderMan();
+        auto dir = TestUtils::createTempDir();
+        QVERIFY(dir.isValid());
+        const QString root = QDir(dir.path()).canonicalPath();
+        const QString projects = root + QLatin1Char('/') + Theme::instance()->projectSpacesFolderName();
+
+        QCOMPARE(FolderMan::spaceParentPath(root, prefix + QStringLiteral("0001 Impianto Nola")), projects);
+        QCOMPARE(FolderMan::spaceParentPath(root, QStringLiteral("Documenti")), root);
+        QCOMPARE(FolderMan::spaceParentPath(root, QStringLiteral("Archivio ") + prefix + QStringLiteral("0002")), root);
+        QCOMPARE(FolderMan::spaceParentPath(root, prefix.toLower() + QStringLiteral("0003")), root);
+
+        // la cartella Progetti non esiste ancora: il percorso proposto deve comunque esserci dentro
+        const QString spaceName = prefix + QStringLiteral("0001 Impianto Nola");
+        QCOMPARE(FolderMan::findGoodPathForNewSyncFolder(
+                     FolderMan::spaceParentPath(root, spaceName), spaceName, FolderMan::NewFolderType::SpacesFolder, QUuid::createUuid()),
+            projects + QLatin1Char('/') + spaceName);
     }
 
     void testSpacesSyncRootAndFolderCreation()

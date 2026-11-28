@@ -674,6 +674,15 @@ QString FolderMan::findGoodPathForNewSyncFolder(
     return FileSystem::canonicalPath(normalisedPath);
 }
 
+QString FolderMan::spaceParentPath(const QString &syncRoot, const QString &spaceName)
+{
+    const QString prefix = Theme::instance()->projectSpacePrefix();
+    if (prefix.isEmpty() || !spaceName.startsWith(prefix, Qt::CaseSensitive)) {
+        return syncRoot;
+    }
+    return QDir::cleanPath(syncRoot + QLatin1Char('/') + Theme::instance()->projectSpacesFolderName());
+}
+
 bool FolderMan::ignoreHiddenFiles() const
 {
     if (_folders.empty()) {
@@ -767,7 +776,7 @@ Folder *FolderMan::addFolderFromFolderWizardResult(const AccountStatePtr &accoun
 
 QString FolderMan::suggestSyncFolder(NewFolderType folderType, const QUuid &accountUuid)
 {
-    return FolderMan::instance()->findGoodPathForNewSyncFolder(QDir::homePath(), Theme::instance()->appName(), folderType, accountUuid);
+    return FolderMan::instance()->findGoodPathForNewSyncFolder(QDir::homePath(), Theme::instance()->appNameGUI(), folderType, accountUuid);
 }
 
 bool FolderMan::prepareFolder(const QString &folder)

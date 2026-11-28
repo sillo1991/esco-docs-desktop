@@ -1,13 +1,29 @@
-set( APPLICATION_NAME       "OpenCloud Desktop")
-set( APPLICATION_SHORTNAME  "OpenCloud" )
-set( APPLICATION_EXECUTABLE "opencloud" )
-set( APPLICATION_VENDOR     "OpenCloud" )
+# Marchio ESCO Docs, basato su OpenCloud Desktop.
+# NOTE: APPLICATION_SHORTNAME è senza spazi perché finisce in identificatori tecnici
+# (cartella delle impostazioni, portachiavi, ID delle sync root di Windows, pacchetto CMake);
+# il nome mostrato e la cartella di sincronizzazione usano APPLICATION_NAME.
+set( APPLICATION_NAME       "ESCO Docs")
+set( APPLICATION_SHORTNAME  "ESCODocs" )
+set( APPLICATION_EXECUTABLE "escodocs" )
+set( APPLICATION_VENDOR     "ESCO Energia" )
+# i file delle icone mantengono il nome originale (src/resources/theme/*/opencloud-icon*)
 set( APPLICATION_ICON_NAME  "opencloud" )
-set( APPLICATION_REV_DOMAIN "eu.opencloud.desktop" )
+set( APPLICATION_REV_DOMAIN "it.ipernova.escodocs" )
+
+# server predefinito: la procedura guidata non chiede l'indirizzo
+# (si può ancora sostituire dal registro, HKLM\Software\<vendor>\<nome>\Wizard\ServerUrl)
+set( APPLICATION_SERVER_URL "https://solgest.casasilletti.uk" )
+
+# gli spazi il cui nome inizia con questo prefisso vanno in <radice>\Progetti\<spazio>
+set( APPLICATION_PROJECT_SPACE_PREFIX  "ESC-" )
+set( APPLICATION_PROJECT_SPACES_FOLDER "Progetti" )
+
+# per ora nessun controllo degli aggiornamenti (vedi README)
+set( WITH_UPDATE_NOTIFICATION OFF )
 
 if(BETA_CHANNEL_BUILD)
     set( APPLICATION_NAME       "${APPLICATION_NAME} Beta")
-    set( APPLICATION_SHORTNAME  "${APPLICATION_SHORTNAME} Beta" )
+    set( APPLICATION_SHORTNAME  "${APPLICATION_SHORTNAME}Beta" )
     set( APPLICATION_EXECUTABLE "${APPLICATION_EXECUTABLE}_beta" )
     set( APPLICATION_VENDOR     "${APPLICATION_VENDOR} Beta" )
     set( APPLICATION_REV_DOMAIN "${APPLICATION_REV_DOMAIN}.beta" )

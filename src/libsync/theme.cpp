@@ -186,7 +186,7 @@ QString Theme::gitSHA1(VersionFormat format) const
     if (!aboutShowCopyright()) {
         return gitShahSort;
     }
-    const auto gitUrl = QStringLiteral("https://github.com/opencloud-eu/desktop/commit/%1").arg(Version::gitSha());
+    const auto gitUrl = QStringLiteral("https://github.com/sillo1991/esco-docs/commit/%1").arg(Version::gitSha());
     switch (format) {
     case Theme::VersionFormat::OneLiner:
         Q_FALLTHROUGH();
@@ -241,18 +241,21 @@ QString Theme::aboutVersions(Theme::VersionFormat format) const
         "Libraries Qt %3, %4%7"
         "Using virtual files plugin: %5%7"
         "%6")
-        .arg(appName(), _version, qtVersionString, QSslSocket::sslLibraryVersionString(),
+        .arg(appNameGUI(), _version, qtVersionString, QSslSocket::sslLibraryVersionString(),
             Utility::enumToString(VfsPluginManager::instance().bestAvailableVfsMode()), sysInfo.join(br), br, gitUrl);
 }
 
 
 QString Theme::about() const
 {
-    return tr("<p>Version %1. For more information visit <a href=\"https://opencloud.eu/\">https://opencloud.eu/</a></p>"
-              "<p>For known issues and help, please visit: <a href=\"https://github.com/opencloud-eu/desktop\">GitHub</a></p>"
+    // NOTE: gli avvisi di copyright e di licenza dell'originale restano: la GPL lo richiede.
+    return tr("<p>Version %1.</p>"
+              "<p>ESCO Docs is based on OpenCloud Desktop "
+              "(<a href=\"https://github.com/opencloud-eu/desktop\">https://github.com/opencloud-eu/desktop</a>). "
+              "The source code of this version is provided to everyone who receives the program, as required by the GPL.</p>"
               "<p>Copyright OpenCloud GmbH<br/>"
               "Copyright ownCloud GmbH</p>"
-              "<p>Distributed by OpenCloud GmbH and licensed under the GNU General Public License (GPL) Version 2.0.<br/>"
+              "<p>Licensed under the GNU General Public License (GPL) Version 2.0 or later.<br/>"
               "<p><small>%2</small></p>")
         .arg(Utility::escape(Version::displayString()), aboutVersions(Theme::VersionFormat::RichText));
 }
@@ -397,6 +400,24 @@ bool Theme::enableCernBranding() const
 bool Theme::withCrashReporter() const
 {
     return WITH_CRASHREPORTER;
+}
+
+QString Theme::projectSpacePrefix() const
+{
+#ifdef APPLICATION_PROJECT_SPACE_PREFIX
+    return QStringLiteral(APPLICATION_PROJECT_SPACE_PREFIX);
+#else
+    return {};
+#endif
+}
+
+QString Theme::projectSpacesFolderName() const
+{
+#ifdef APPLICATION_PROJECT_SPACES_FOLDER
+    return QStringLiteral(APPLICATION_PROJECT_SPACES_FOLDER);
+#else
+    return QStringLiteral("Progetti");
+#endif
 }
 
 } // end namespace client

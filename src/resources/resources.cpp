@@ -59,7 +59,12 @@ QString brandThemePath()
 
 bool Resources::isVanillaTheme()
 {
-    return std::string_view(APPLICATION_SHORTNAME).starts_with("OpenCloud");
+#ifdef BRANDING_AVAILABLE
+    return false;
+#else
+    // il marchio ESCO Docs sostituisce direttamente le icone di base, senza un tema OEM a parte
+    return true;
+#endif
 }
 
 bool OCC::Resources::isUsingDarkTheme()
@@ -115,9 +120,10 @@ QIcon OCC::Resources::loadIcon(const QString &flavor, const QString &name, IconT
 
 QColor Resources::tint()
 {
-    static QColor lilac{"#E2BAFF"};
-    static QColor petrol{"#20434F"};
-    return isUsingDarkTheme() ? lilac : petrol;
+    // verdi del marchio ESCO
+    static QColor lightGreen{"#6AB773"};
+    static QColor darkGreen{"#1C6434"};
+    return isUsingDarkTheme() ? lightGreen : darkGreen;
 }
 
 QIcon OCC::Resources::themeUniversalIcon(const QString &name, IconType iconType)

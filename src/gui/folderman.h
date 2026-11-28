@@ -180,6 +180,15 @@ public:
     static QString findGoodPathForNewSyncFolder(const QString &basePath, const QString &newFolder, NewFolderType folderType, const QUuid &accountUuid);
 
     /**
+     * Restituisce la cartella che deve contenere lo spazio  spaceName dentro  syncRoot.
+     *
+     * Gli spazi di progetto (nome che inizia con Theme::projectSpacePrefix()) vanno nella
+     * sottocartella Theme::projectSpacesFolderName(), che è una cartella normale e non una
+     * sync root: ogni spazio resta una sync root separata. Gli altri spazi restano in  syncRoot.
+     */
+    static QString spaceParentPath(const QString &syncRoot, const QString &spaceName);
+
+    /**
      * While ignoring hidden files can theoretically be switched per folder,
      * it's currently a global setting that users can only change for all folders
      * at once.

@@ -86,8 +86,9 @@ FolderWizardPrivate::FolderWizardPrivate(FolderWizard *q, const AccountStatePtr 
 
 QString FolderWizardPrivate::localPath() const
 {
+    const QString spaceName = _spacesPage->currentSpace()->displayName();
     return FolderMan::findGoodPathForNewSyncFolder(
-        defaultSyncRoot(), _spacesPage->currentSpace()->displayName(), FolderMan::NewFolderType::SpacesFolder, _account->account()->uuid());
+        FolderMan::spaceParentPath(defaultSyncRoot(), spaceName), spaceName, FolderMan::NewFolderType::SpacesFolder, _account->account()->uuid());
 }
 
 uint32_t FolderWizardPrivate::priority() const

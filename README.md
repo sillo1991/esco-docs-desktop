@@ -1,49 +1,78 @@
-[![OpenCloud Desktop CI](https://github.com/opencloud-eu/desktop/actions/workflows/main.yml/badge.svg)](https://github.com/opencloud-eu/desktop/actions/workflows/main.yml)
-# `OpenCloud Desktop`
+# ESCO Docs
 
-## Introduction
+ESCO Docs è il programma per Windows che tiene sincronizzati sul PC i documenti di ESCO Energia
+(spazi personali, spazi condivisi e spazi di progetto) con il server documentale di SolGest.
+Usa i file su richiesta di Windows: in Esplora file si vedono tutte le cartelle, ma un file viene
+scaricato solo quando lo si apre.
 
-`OpenCloud Desktop` is a tool to synchronize files from `OpenCloud`
-with your computer.
+## Da dove viene
 
-## Download
+ESCO Docs è una versione con un altro marchio di
+[OpenCloud Desktop](https://github.com/opencloud-eu/desktop), il client di sincronizzazione di
+OpenCloud, distribuito con la licenza
+[GNU General Public License versione 2 o successiva](COPYING) (GPL-2.0-or-later).
+Il ramo `esco-docs` parte dal rilascio `v4.0.0` di OpenCloud Desktop; il ramo `main` resta uguale
+all'originale e serve a seguire le versioni nuove.
 
-### Binary packages
+Gli avvisi di copyright di OpenCloud GmbH e ownCloud GmbH restano nel codice, nel file
+[COPYING](COPYING) e nella finestra «Informazioni» del programma, come chiede la GPL. Il sorgente di
+ogni versione distribuita si fornisce a chi riceve il programma, insieme all'installer o su
+richiesta, come prevede la GPL. Il README originale è in [README.opencloud.md](README.opencloud.md).
 
-- Please have a look at our releases https://github.com/opencloud-eu/desktop/releases
+## Cosa cambia rispetto a OpenCloud Desktop
 
-### Source code
+- **Marchio**: nome «ESCO Docs» in finestre, menu, area di notifica, installer e voce di Esplora file;
+  eseguibile `escodocs.exe`; dominio dell'applicazione `it.ipernova.escodocs`; icone ricavate dal
+  marchio ESCO; colori della procedura guidata verdi ESCO. I nomi sono in `OPENCLOUD.cmake`, le icone
+  in `src/resources/theme/` (stessi nomi di file e stesse dimensioni degli originali).
+  Il nome tecnico senza spazi (`ESCODocs`) si usa per impostazioni, portachiavi e registrazione
+  delle cartelle in Windows, così ESCO Docs convive con un client OpenCloud installato sullo stesso PC.
+- **Server predefinito**: `https://solgest.casasilletti.uk`. La procedura guidata non mostra il campo
+  dell'indirizzo: basta «Avanti» per arrivare all'accesso. Un amministratore può sostituirlo con il valore di registro
+  `HKLM\Software\ESCO Energia\ESCO Docs\Wizard\ServerUrl`.
+- **Cartella di sincronizzazione**: `C:\Users\<utente>\ESCO Docs`, con una sottocartella per spazio.
+- **Cartella «Progetti»**: gli spazi il cui nome inizia con `ESC-` finiscono in
+  `ESCO Docs\Progetti\<nome dello spazio>` invece che direttamente nella radice. Gli altri spazi
+  restano come sono. `Progetti` è una cartella normale: ogni spazio resta una cartella di
+  sincronizzazione separata per Windows. Prefisso e nome della cartella sono in `OPENCLOUD.cmake`
+  (`APPLICATION_PROJECT_SPACE_PREFIX`, `APPLICATION_PROJECT_SPACES_FOLDER`); il codice è in
+  `FolderMan::spaceParentPath` (`src/gui/folderman.cpp`), con il test
+  `testProjectSpacesGoToProjectsFolder` in `test/testfolderman.cpp`.
+- **Aggiornamenti spenti**: in questa prima versione il programma non controlla né scarica
+  aggiornamenti e non contatta `update.opencloud.eu` (`WITH_UPDATE_NOTIFICATION=OFF`,
+  `WITH_AUTO_UPDATER=OFF`). Le versioni nuove si installano a mano con l'installer.
 
-The `OpenCloud Desktop` is developed in Git. Since Git makes it easy to
-fork and improve the source code and to adapt it to your need, many copies
-can be found on the Internet, in particular on GitHub. However, the
-authoritative repository maintained by the developers is located at
-https://github.com/opencloud-eu/desktop/.
+### Riattivare gli aggiornamenti con un canale nostro
 
-## Reporting issues and contributing
+Quando servirà:
 
-If you find any bugs or have any suggestion for improvement, please
-file an issue at https://github.com/opencloud-eu/desktop/issues. Do not
-contact the authors directly by mail, as this increases the chance
-of your report being lost.
+1. pubblicare su un nostro indirizzo (per esempio sul server di SolGest) un file JSON con lo stesso
+   formato di `https://update.opencloud.eu/desktop.json` (canali `stable`/`beta` con
+   `current_version` e `url` della pagina di download);
+2. rendere configurabile l'indirizzo, oggi scritto in `src/gui/updatenotifier.cpp`, con una variabile
+   CMake (per esempio `APPLICATION_UPDATE_NOTIFIER_URL` in `OPENCLOUD.cmake`, passata in
+   `src/libsync/config.h.in` come le altre);
+3. togliere `set( WITH_UPDATE_NOTIFICATION OFF )` da `OPENCLOUD.cmake` e
+   `-DWITH_UPDATE_NOTIFICATION=OFF` dalla ricetta Craft.
 
-If you created a patch, please submit a [Pull
-Request](https://github.com/opencloud-eu/desktop/pulls).
+L'aggiornamento automatico vero (scarica e installa) richiede `WITH_AUTO_UPDATER=ON`, un canale in
+formato compatibile con `src/gui/updater/` e, per Windows, un installer firmato.
 
-## Maintainers and Contributors
+## Come si compila
 
-`OpenCloud Desktop` is developed by the `OpenCloud` community and [receives
-patches from a variety of authors](https://github.com/opencloud-eu/desktop/graphs/contributors).
+La compilazione avviene in GitHub Actions con [KDE Craft](https://community.kde.org/Craft), come per
+OpenCloud Desktop:
 
+- workflow: `.github/workflows/main.yml`; parte a ogni push sul ramo `esco-docs` e a mano
+  (*Run workflow*);
+- compila solo Windows x64 (`windows-cl-msvc2022-x86_64`); macOS e Linux sono nella matrice ma
+  commentati, si riattivano togliendo il commento;
+- la ricetta Craft di ESCO Docs è `.github/craft-blueprints/escodocs/esco-docs-desktop/`; le
+  dipendenze vengono dalle ricette di OpenCloud e di KDE elencate in `.craft.shelf`;
+- il risultato è l'installer NSIS `ESCO_Docs-<numero di build>-….exe`, scaricabile come artifact
+  del run. L'installer **non è firmato**: Windows SmartScreen mostra un avviso al primo avvio
+  («Ulteriori informazioni» → «Esegui comunque»).
 
-## License
-
-    This program is free software; you can redistribute it and/or modify
-    it under the terms of the GNU General Public License as published by
-    the Free Software Foundation; either version 2 of the License, or
-    (at your option) any later version.
-
-    This program is distributed in the hope that it will be useful, but
-    WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
-    or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
-    for more details.
+Per compilare in locale servono Visual Studio 2022 e Craft, seguendo `PACKAGING.md` e la
+documentazione di Craft, con il pacchetto `escodocs/esco-docs-desktop` al posto di
+`opencloud/opencloud-desktop`.

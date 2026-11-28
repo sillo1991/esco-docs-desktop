@@ -1,0 +1,110 @@
+# Ricetta Craft di ESCO Docs.
+# Compila questo repository (srcDir impostato dal workflow) e crea l'installer NSIS con il marchio ESCO Docs.
+# Le dipendenze vengono dalle ricette di OpenCloud (craft-blueprints-opencloud) e di KDE.
+import re
+from pathlib import Path
+
+import info
+from Blueprints.CraftPackageObject import CraftPackageObject
+
+
+class subinfo(info.infoclass):
+    def registerOptions(self):
+        self.options.dynamic.registerOption("buildNumber", "")
+        self.options.dynamic.registerOption("forceAsserts", False)
+
+    def setTargets(self):
+        # il sorgente arriva da srcDir; questo target serve solo a Craft
+        self.svnTargets["esco-docs"] = "https://github.com/sillo1991/esco-docs.git|esco-docs"
+        self.defaultTarget = "esco-docs"
+
+        self.description = "ESCO Docs"
+        self.displayName = "ESCO Docs"
+        self.webpage = "https://solgest.casasilletti.uk"
+
+    def setDependencies(self):
+        self.buildDependencies["craft/craft-blueprints-opencloud"] = None
+        self.buildDependencies["dev-utils/cmake"] = None
+        self.buildDependencies["kde/frameworks/extra-cmake-modules"] = None
+
+        self.runtimeDependencies["opencloud/libre-graph-api-cpp-qt-client"] = None
+        self.runtimeDependencies["libs/zlib"] = None
+        self.runtimeDependencies["libs/sqlite"] = None
+        if CraftCore.compiler.platform.isWindows:
+            self.runtimeDependencies["dev-utils/snoretoast"] = None
+
+        self.runtimeDependencies["libs/qt/qtbase"] = None
+        self.runtimeDependencies["libs/qt/qttranslations"] = None
+        self.runtimeDependencies["libs/qt/qtsvg"] = None
+        self.runtimeDependencies["libs/qt/qtimageformats"] = None
+        self.runtimeDependencies["libs/qt/qtdeclarative"] = None
+        if CraftCore.compiler.platform.isLinux:
+            self.runtimeDependencies["libs/qt/qtwayland"] = None
+
+        self.runtimeDependencies["qt-libs/qtkeychain"] = None
+        self.runtimeDependencies["libs/kdsingleapplication"] = None
+
+
+from Package.CMakePackageBase import *
+
+
+class Package(CMakePackageBase):
+    APPLICATION_EXECUTABLE = "escodocs"
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.subinfo.options.fetch.checkoutSubmodules = True
+        # niente controllo né aggiornamento automatico in questa prima versione (vedi README)
+        self.subinfo.options.configure.args += ["-DWITH_UPDATE_NOTIFICATION=OFF", "-DWITH_AUTO_UPDATER=OFF", "-DBETA_CHANNEL_BUILD=OFF"]
+        if self.subinfo.options.dynamic.forceAsserts:
+            self.subinfo.options.configure.args += ["-DFORCE_ASSERTS=ON"]
+        if self.subinfo.options.dynamic.buildNumber:
+            self.subinfo.options.configure.args += [f"-DMIRALL_VERSION_BUILD={self.subinfo.options.dynamic.buildNumber}"]
+
+    def buildNumber(self):
+        if self.subinfo.options.dynamic.buildNumber:
+            return self.subinfo.options.dynamic.buildNumber
+        return super().buildNumber()
+
+    def escoDocsVersion(self) -> str:
+        text = (self.sourceDir() / "VERSION.cmake").read_text(encoding="utf-8")
+
+        def number(name):
+            return re.search(rf"set\(\s*{name}\s+(\d+)\s*\)", text).group(1)
+
+        version = ".".join(number(n) for n in ("MIRALL_VERSION_MAJOR", "MIRALL_VERSION_MINOR", "MIRALL_VERSION_PATCH"))
+        if self.subinfo.options.dynamic.buildNumber:
+            version += f".{self.subinfo.options.dynamic.buildNumber}"
+        return version
+
+    def createPackage(self):
+        upstream = CraftPackageObject.get("opencloud/opencloud-desktop")
+        if upstream and upstream.source:
+            # stesso elenco di file da escludere della ricetta originale
+            self.blacklist_file.append(str(Path(upstream.source).parent / "blacklist.txt"))
+
+        self.defines["appname"] = "ESCO Docs"
+        self.defines["productname"] = "ESCO Docs"
+        self.defines["display_name"] = "ESCO Docs"
+        self.defines["company"] = "ESCO Energia"
+        self.defines["desktopFile"] = self.APPLICATION_EXECUTABLE
+        self.defines["version"] = self.escoDocsVersion()
+        self.defines["license"] = str(self.sourceDir() / "COPYING")
+
+        exePath = Path(f"bin/{self.APPLICATION_EXECUTABLE}{CraftCore.compiler.platform.executableSuffix}")
+        self.defines["shortcuts"] = [
+            {
+                "name": "ESCO Docs",
+                "target": str(exePath),
+                "description": "ESCO Docs",
+                "appId": "it.ipernova.escodocs",
+            }
+        ]
+        # l'icona generata da ecm_add_app_icon mantiene il nome dei file sorgente (APPLICATION_ICON_NAME)
+        self.defines["icon"] = self.buildDir() / "src/gui/opencloud.ico"
+
+        self.addExecutableFilter(rf"(bin|libexec)/(?!({self.APPLICATION_EXECUTABLE}|snoretoast)).*")
+        self.ignoredPackages += ["binary/mysql"]
+        if not CraftCore.compiler.platform.isLinux:
+            self.ignoredPackages += ["libs/dbus"]
+        return super().createPackage()

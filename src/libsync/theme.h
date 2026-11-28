@@ -297,6 +297,18 @@ public:
 
     bool withCrashReporter() const;
 
+    /**
+     * Prefisso del nome degli spazi di progetto (es. «ESC-0001 …»).
+     * Questi spazi si sincronizzano dentro projectSpacesFolderName() invece che nella radice.
+     * Una stringa vuota spegne il raggruppamento.
+     */
+    QString projectSpacePrefix() const;
+
+    /**
+     * Nome della cartella normale, dentro la radice di sincronizzazione, che raccoglie gli spazi di progetto.
+     */
+    QString projectSpacesFolderName() const;
+
 protected:
     Theme();
 

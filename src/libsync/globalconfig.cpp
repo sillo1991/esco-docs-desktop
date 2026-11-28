@@ -5,13 +5,20 @@
 
 #include "libsync/theme.h"
 
+#include "config.h"
+
 #include <QSettings>
 
 using namespace OCC;
 
 QUrl GlobalConfig::serverUrl()
 {
+#ifdef APPLICATION_SERVER_URL
+    // server predefinito del marchio: la procedura guidata non chiede l'indirizzo; il registro può ancora sostituirlo
+    return getValue("Wizard/ServerUrl", QStringLiteral(APPLICATION_SERVER_URL)).toUrl();
+#else
     return getValue("Wizard/ServerUrl").toUrl();
+#endif
 }
 
 QVariant GlobalConfig::getValue(QAnyStringView param, const QVariant &defaultValue)
