@@ -171,6 +171,10 @@ Application::Application(const QString &displayLanguage, bool debugMode)
 #ifdef Q_OS_WIN
     // update the existing sidebar entries
     NavigationPaneHelper::removeLegacyCloudStorageRegistry();
+    // una sola voce «ESCO Docs» per account nel pannello di navigazione, aggiornata quando cambiano account o cartelle
+    NavigationPaneHelper::updateNavigationPane();
+    connect(AccountManager::instance(), &AccountManager::accountsChanged, this, [] { NavigationPaneHelper::updateNavigationPane(); });
+    connect(FolderMan::instance(), &FolderMan::folderListChanged, this, [] { NavigationPaneHelper::updateNavigationPane(); }, Qt::QueuedConnection);
 #endif
 }
 

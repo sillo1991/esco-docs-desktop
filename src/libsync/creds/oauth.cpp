@@ -408,8 +408,10 @@ void OAuth::startAuthentication()
 
 void OAuth::finalize(const QPointer<QTcpSocket> &socket, const QString &accessToken, const QString &refreshToken, const QUrl &messageUrl)
 {
-    const QString loginSuccessfulHtml = tr("<h1>Login successful</h1><p>You can close this window.</p>");
-    const QString loginSuccessfulTitle = tr("Login successful");
+    // NOTE: ESCO Docs si usa solo in italiano, quindi il testo della pagina mostrata nel browser è fisso
+    const QString appName = Theme::instance()->appNameGUI().toHtmlEscaped();
+    const QString loginSuccessfulHtml = QStringLiteral("<h1>%1 è collegato</h1><p>Puoi chiudere questa pagina e tornare al programma.</p>").arg(appName);
+    const QString loginSuccessfulTitle = QStringLiteral("%1: accesso riuscito").arg(appName);
     if (messageUrl.isValid()) {
         httpReplyAndClose(socket, QStringLiteral("303 See Other"), loginSuccessfulTitle, loginSuccessfulHtml,
             {QStringLiteral("Location: %1").arg(QString::fromUtf8(messageUrl.toEncoded()))});

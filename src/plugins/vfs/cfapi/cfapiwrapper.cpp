@@ -19,11 +19,13 @@
 #include <QFileInfo>
 #include <QLocalSocket>
 #include <QLoggingCategory>
+#include <QSettings>
 #include <QUuid>
 
 #include <comdef.h>
 #include <ntstatus.h>
 #include <sddl.h>
+#include <shlobj.h>
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Security.Cryptography.h>
@@ -341,6 +343,25 @@ QString createSyncRootID(const QString &providerName, const QUuid &accountUUID, 
     return u"%1!%2!%3!%4"_s.arg(providerName, windowsSid, accountUUID.toString(QUuid::WithoutBraces), stableFolderHash);
 }
 
+namespace {
+// Windows crea per ogni sync root registrata una voce nel pannello di navigazione: una chiave in
+// Explorer\Desktop\NameSpace che ha come valore predefinito l'ID della sync root. La proprietà documentata
+// System.IsPinnedToNameSpaceTree = 0 sul suo CLSID la toglie dal pannello senza toccare la registrazione.
+// https://learn.microsoft.com/windows/win32/shell/integrate-cloud-storage
+void hideSyncRootFromNavigationPane(const QString &syncRootId)
+{
+    QSettings namespaceSettings(uR"(HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace)"_s, QSettings::NativeFormat);
+    for (const auto &clsid : namespaceSettings.childGroups()) {
+        if (namespaceSettings.value(u"%1/Default"_s.arg(clsid)).toString() == syncRootId) {
+            QSettings(uR"(HKEY_CURRENT_USER\Software\Classes\CLSID\%1)"_s.arg(clsid), QSettings::NativeFormat).setValue(u"System.IsPinnedToNameSpaceTree"_s, 0);
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+            return;
+        }
+    }
+    qCWarning(lcCfApiWrapper) << u"No navigation pane entry found for sync root" << syncRootId;
+}
+}
+
 void OCC::CfApiWrapper::registerSyncRoot(const VfsSetupParams &params, const std::function<void(QString)> &callback)
 {
     const auto nativePath = QDir::toNativeSeparators(params.filesystemPath());
@@ -385,6 +406,9 @@ void OCC::CfApiWrapper::registerSyncRoot(const VfsSetupParams &params, const std
                     std::lock_guard lock(sRegister_mutex);
                     winrt::StorageProviderSyncRootManager::Register(info);
                 }
+                // ogni spazio resta una sync root (stato dei file, file su richiesta), ma senza una voce propria nel
+                // pannello di navigazione: la voce unica che punta alla radice la crea l'interfaccia
+                hideSyncRootFromNavigationPane(id);
                 callback({});
             } catch (const winrt::hresult_error &ex) {
                 callback(u"Failed to register sync root %1: %2"_s.arg(params.filesystemPath(), Utility::formatWinError(ex.code())));

@@ -102,6 +102,24 @@ class Package(CMakePackageBase):
         ]
         # l'icona generata da ecm_add_app_icon mantiene il nome dei file sorgente (APPLICATION_ICON_NAME)
         self.defines["icon"] = self.buildDir() / "src/gui/opencloud.ico"
+        # alla disinstallazione si tolgono le voci «ESCO Docs» del pannello di navigazione di Esplora file,
+        # elencate dal programma in HKCU\Software\ESCO Energia\ESCO Docs\NavigationPane
+        self.defines["un_sections"] = r"""
+Section "un.ESCODocsNavigationPane"
+  StrCpy $R1 "Software\ESCO Energia\ESCO Docs\NavigationPane"
+  navpane_loop:
+    EnumRegKey $R0 HKCU "$R1" 0
+    StrCmp $R0 "" navpane_done
+    DeleteRegKey HKCU "Software\Classes\CLSID\$R0"
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace\$R0"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel" "$R0"
+    DeleteRegKey HKCU "$R1\$R0"
+    Goto navpane_loop
+  navpane_done:
+  DeleteRegKey HKCU "$R1"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+SectionEnd
+"""
 
         self.addExecutableFilter(rf"(bin|libexec)/(?!({self.APPLICATION_EXECUTABLE}|snoretoast)).*")
         self.ignoredPackages += ["binary/mysql"]

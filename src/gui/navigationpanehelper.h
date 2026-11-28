@@ -10,6 +10,13 @@ namespace OCC {
 
 namespace NavigationPaneHelper {
     void removeLegacyCloudStorageRegistry();
+
+    /**
+     * Tiene una sola voce nel pannello di navigazione di Esplora file per ogni account, che punta alla
+     * radice di sincronizzazione (come OneDrive). Le voci degli account rimossi vengono cancellate.
+     * Le voci che Windows crea per le sync root dei singoli spazi le nasconde il plugin cfapi.
+     */
+    void updateNavigationPane();
 };
 
 }
