@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 import info
-from Blueprints.CraftPackageObject import CraftPackageObject
+from Blueprints.CraftPackageObject import BlueprintException, CraftPackageObject
 
 
 class subinfo(info.infoclass):
@@ -20,7 +20,7 @@ class subinfo(info.infoclass):
 
         self.description = "ESCO Docs"
         self.displayName = "ESCO Docs"
-        self.webpage = "https://solgest.casasilletti.uk"
+        self.webpage = "https://esco.ipernova.uk"
 
     def setDependencies(self):
         self.buildDependencies["craft/craft-blueprints-opencloud"] = None
@@ -77,7 +77,34 @@ class Package(CMakePackageBase):
             version += f".{self.subinfo.options.dynamic.buildNumber}"
         return version
 
+    def silentNsisTemplate(self) -> Path:
+        """Copia del modello NSIS di Craft in cui ogni MessageBox ha una risposta per l'installazione silenziosa.
+
+        Il Microsoft Store installa con /S e non ammette finestre: senza /SD un errore (copia o esecuzione
+        del disinstallatore precedente, Windows a 32 bit) aprirebbe comunque una finestra e bloccherebbe
+        l'installazione. Con /SD IDOK la finestra si salta e Abort chiude con codice di uscita 2.
+        Il modello si legge da Craft a ogni pacchetto, così gli aggiornamenti di Craft arrivano lo stesso.
+        """
+        import Packager.NullsoftInstallerPackager as nsisPackager
+
+        original = Path(nsisPackager.__file__).parent / "Nsis" / "NullsoftInstaller.nsi"
+        text = original.read_text(encoding="utf-8")
+        # MessageBox <opzioni> [\ a capo] "testo" senza /SD subito dopo; nel testo le virgolette sono $\"
+        pattern = re.compile(r'(MessageBox\s+[A-Z_|]+\s+(?:\\\s*\n\s*)?"(?:\$\\"|\$(?!\\")|[^"$])*")(?!\s*/SD)')
+        patched, count = pattern.subn(r"\1 /SD IDOK", text)
+        left = [line for line in patched.splitlines() if "MessageBox" in line and "/SD" not in line and not line.rstrip().endswith("\\")]
+        if count == 0 or left:
+            raise BlueprintException(f"modello NSIS di Craft cambiato, MessageBox senza /SD: {left}", self.package)
+        target = Path(self.workDir()) / "escodocs-installer.nsi"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(patched, encoding="utf-8")
+        CraftCore.log.info(f"Modello NSIS per l'installazione silenziosa: {count} MessageBox con /SD IDOK in {target}")
+        return target
+
     def createPackage(self):
+        if CraftCore.compiler.platform.isWindows:
+            self.scriptname = self.silentNsisTemplate()
+
         upstream = CraftPackageObject.get("opencloud/opencloud-desktop")
         if upstream and upstream.source:
             # stesso elenco di file da escludere della ricetta originale

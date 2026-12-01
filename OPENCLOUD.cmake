@@ -12,7 +12,7 @@ set( APPLICATION_REV_DOMAIN "it.ipernova.escodocs" )
 
 # server predefinito: la procedura guidata non chiede l'indirizzo
 # (si può ancora sostituire dal registro, HKLM\Software\<vendor>\<nome>\Wizard\ServerUrl)
-set( APPLICATION_SERVER_URL "https://solgest.casasilletti.uk" )
+set( APPLICATION_SERVER_URL "https://esco.ipernova.uk" )
 
 # gli spazi il cui nome inizia con questo prefisso vanno in <radice>\Progetti\<spazio>
 set( APPLICATION_PROJECT_SPACE_PREFIX  "ESC-" )

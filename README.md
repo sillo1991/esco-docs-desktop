@@ -27,7 +27,9 @@ richiesta, come prevede la GPL. Il README originale è in [README.opencloud.md](
   in `src/resources/theme/` (stessi nomi di file e stesse dimensioni degli originali).
   Il nome tecnico senza spazi (`ESCODocs`) si usa per impostazioni, portachiavi e registrazione
   delle cartelle in Windows, così ESCO Docs convive con un client OpenCloud installato sullo stesso PC.
-- **Server predefinito**: `https://solgest.casasilletti.uk`. La procedura guidata non mostra il campo
+- **Server predefinito**: `https://esco.ipernova.uk` (la produzione di SolGest, dall'1/12/2026; prima era
+  l'ambiente di prova `solgest.casasilletti.uk`). Gli account già configurati tengono l'indirizzo con cui sono stati
+  creati: chi usava la prova deve togliere l'account e aggiungerlo di nuovo. La procedura guidata non mostra il campo
   dell'indirizzo: basta «Avanti» per arrivare all'accesso. Un amministratore può sostituirlo con il valore di registro
   `HKLM\Software\ESCO Energia\ESCO Docs\Wizard\ServerUrl`.
 - **Cartella di sincronizzazione**: `C:\Users\<utente>\ESCO Docs`, con una sottocartella per spazio.
@@ -94,6 +96,34 @@ OpenCloud Desktop:
 - il risultato è l'installer NSIS `ESCO_Docs-<numero di build>-….exe`, scaricabile come artifact
   del run. L'installer **non è firmato**: Windows SmartScreen mostra un avviso al primo avvio
   («Ulteriori informazioni» → «Esegui comunque»).
+
+La versione è `4.0.0.<numero di build>`: le prime tre cifre vengono da `VERSION.cmake`, il numero di build
+dall'opzione `buildNumber` della ricetta (in locale in `etc\BlueprintSettings.ini` di Craft, sezione
+`[escodocs/esco-docs-desktop]`, fuori da questo repository).
+
+### Installazione silenziosa e Microsoft Store
+
+Il Microsoft Store installa con `ESCO_Docs-….exe /S` e non ammette finestre. Il modello NSIS di Craft
+(`bin\Packager\Nsis\NullsoftInstaller.nsi`) ha quattro `MessageBox` senza risposta predefinita (Windows a
+32 bit, disinstallatore precedente non copiato, non avviato o fallito) che si aprirebbero anche con `/S`. La
+ricetta non modifica Craft: a ogni pacchetto legge quel modello, aggiunge `/SD IDOK` a ogni `MessageBox` che non
+ha già `/SD` e passa a Craft la copia (`work\escodocs-installer.nsi` nella cartella di build). Se un
+aggiornamento di Craft cambia il modello e resta un `MessageBox` senza `/SD`, il pacchetto si ferma con un errore.
+In modo silenzioso, quindi:
+
+- gli errori non aprono finestre: l'installer si ferma con codice di uscita 2 (`Abort`);
+- se ESCO Docs è aperto, la macro `EndProcessWithDialog` di Craft ha già `/SD IDYES`: senza chiedere chiude
+  (`Stop-Process`) i programmi che girano dalla cartella di installazione e continua; con l'installazione normale
+  invece chiede «Sì / No / Annulla»;
+- l'installer chiede i diritti più alti disponibili (`MULTIUSER_EXECUTIONLEVEL Highest`, cioè
+  `RequestExecutionLevel highest`): con un account amministratore Windows mostra la richiesta UAC e installa in
+  `C:\Program Files\ESCO Docs` per tutti, con un utente standard installa senza UAC solo per quell'utente
+  (`/CurrentUser` installa solo per l'utente anche da amministratore, ma la richiesta UAC resta); un aggiornamento riusa il modo dell'installazione precedente. L'unica altra
+  finestra di `MultiUser.nsh` si apre solo passando `/AllUsers` senza diritti di amministratore;
+- la cartella si può scegliere con `/D=<percorso>` (ultimo parametro).
+
+Nella finestra «Informazioni» c'è il link all'informativa sulla privacy,
+`https://esco.ipernova.uk/privacy/esco-docs.html` (lo stesso da indicare nella scheda dello Store).
 
 Per compilare in locale servono Visual Studio 2022 e Craft, seguendo `PACKAGING.md` e la
 documentazione di Craft, con il pacchetto `escodocs/esco-docs-desktop` al posto di

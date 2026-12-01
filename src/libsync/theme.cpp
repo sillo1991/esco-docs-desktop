@@ -253,6 +253,7 @@ QString Theme::about() const
               "<p>ESCO Docs is based on OpenCloud Desktop "
               "(<a href=\"https://github.com/opencloud-eu/desktop\">https://github.com/opencloud-eu/desktop</a>). "
               "The source code of this version is provided to everyone who receives the program, as required by the GPL.</p>"
+              "<p><a href=\"https://esco.ipernova.uk/privacy/esco-docs.html\">Privacy policy</a></p>"
               "<p>Copyright OpenCloud GmbH<br/>"
               "Copyright ownCloud GmbH</p>"
               "<p>Licensed under the GNU General Public License (GPL) Version 2.0 or later.<br/>"
