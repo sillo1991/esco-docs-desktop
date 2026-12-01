@@ -1,6 +1,7 @@
 # Ricetta Craft di ESCO Docs.
-# Compila questo repository (srcDir impostato dal workflow) e crea l'installer NSIS con il marchio ESCO Docs.
+# Compila questo repository (srcDir impostato dal workflow) e crea l'installer con il marchio ESCO Docs (NSIS su Windows, .dmg sul Mac).
 # Le dipendenze vengono dalle ricette di OpenCloud (craft-blueprints-opencloud) e di KDE.
+import os
 import re
 from pathlib import Path
 
@@ -12,6 +13,8 @@ class subinfo(info.infoclass):
     def registerOptions(self):
         self.options.dynamic.registerOption("buildNumber", "")
         self.options.dynamic.registerOption("forceAsserts", False)
+        # Team ID Apple di Ipernova srl, lo stesso del certificato «Developer ID Application» che firmerà il Mac
+        self.options.dynamic.registerOption("macTeamId", "55MJAAFUNP")
 
     def setTargets(self):
         # il sorgente arriva da srcDir; questo target serve solo a Craft
@@ -50,6 +53,7 @@ from Package.CMakePackageBase import *
 
 class Package(CMakePackageBase):
     APPLICATION_EXECUTABLE = "escodocs"
+    MAC_APP_NAME = "ESCO Docs.app"
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -60,6 +64,10 @@ class Package(CMakePackageBase):
             self.subinfo.options.configure.args += ["-DFORCE_ASSERTS=ON"]
         if self.subinfo.options.dynamic.buildNumber:
             self.subinfo.options.configure.args += [f"-DMIRALL_VERSION_BUILD={self.subinfo.options.dynamic.buildNumber}"]
+        if CraftCore.compiler.platform.isMacOS and self.subinfo.options.dynamic.macTeamId:
+            # il gruppo di app condiviso con l'estensione del Finder (socket di «Apri in SolGest» e delle icone)
+            # deve iniziare con il Team ID del certificato Developer ID, altrimenti la sandbox lo nega
+            self.subinfo.options.configure.args += [f"-DSOCKETAPI_TEAM_IDENTIFIER_PREFIX={self.subinfo.options.dynamic.macTeamId}."]
 
     def buildNumber(self):
         if self.subinfo.options.dynamic.buildNumber:
@@ -154,8 +162,21 @@ Section "un.ESCODocsNavigationPane"
 SectionEnd
 """
 
+        if CraftCore.compiler.platform.isMacOS:
+            # il bundle compilato si chiama ESCODocs.app (APPLICATION_SHORTNAME); nel Finder e in Applicazioni
+            # deve leggersi «ESCO Docs»: preArchive lo rinomina, il nome dell'eseguibile dentro resta ESCODocs
+            self.defines["apppath"] = f"Applications/KDE/{self.MAC_APP_NAME}"
+            self.defines["setupname"] = self.packageDestinationDir() / f"ESCO_Docs-{self.escoDocsVersion()}-macos-{os.uname().machine}"
+
         self.addExecutableFilter(rf"(bin|libexec)/(?!({self.APPLICATION_EXECUTABLE}|snoretoast)).*")
         self.ignoredPackages += ["binary/mysql"]
         if not CraftCore.compiler.platform.isLinux:
             self.ignoredPackages += ["libs/dbus"]
         return super().createPackage()
+
+    def preArchive(self):
+        if CraftCore.compiler.platform.isMacOS:
+            built = Path(self.archiveDir()) / "Applications/KDE/ESCODocs.app"
+            if built.exists():
+                built.rename(built.with_name(self.MAC_APP_NAME))
+        return super().preArchive()

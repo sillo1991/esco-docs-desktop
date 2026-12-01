@@ -89,7 +89,7 @@ OpenCloud Desktop:
 
 - workflow: `.github/workflows/main.yml`; parte a ogni push sul ramo `esco-docs` e a mano
   (*Run workflow*);
-- compila solo Windows x64 (`windows-cl-msvc2022-x86_64`); macOS e Linux sono nella matrice ma
+- compila solo Windows x64 (`windows-cl-msvc2022-x86_64`); macOS (per ora compilato a mano sul Mac, vedi «macOS») e Linux sono nella matrice ma
   commentati, si riattivano togliendo il commento;
 - la ricetta Craft di ESCO Docs è `.github/craft-blueprints/escodocs/esco-docs-desktop/`; le
   dipendenze vengono dalle ricette di OpenCloud e di KDE elencate in `.craft.shelf`;
@@ -148,3 +148,130 @@ Get-ChildItem $env:TEMP -Directory -Filter 'OpenCloud-unit-test-*' | Remove-Item
 Restano a volte chiavi vuote `OC-TEST!…` in `HKLM`, residui di registrazioni non riuscite: non
 fanno nulla e si possono cancellare solo come amministratore. Se i test cfapi falliscono con
 `0x80070103`, rilanciarli uno alla volta: da soli passano.
+
+## macOS
+
+ESCO Docs per Mac è lo stesso codice della versione Windows, compilato con KDE Craft sul Mac (Apple Silicon,
+target `macos-clang-arm64`) e distribuito come immagine disco `ESCO_Docs-<versione>-macos-arm64.dmg` dalla pagina
+`https://esco.ipernova.uk/download/`.
+
+### Cosa cambia sul Mac
+
+- **Niente file su richiesta**: OpenCloud Desktop 4.0 sul Mac non ha un'estensione File Provider (i plugin dei file
+  virtuali sono solo `cfapi` per Windows e `openvfs` per Linux). La cartella `~/ESCO Docs` è una cartella normale e
+  ogni file viene scaricato.
+- **Estensione del Finder** (`FinderSyncExt.appex`, Finder Sync, in sandbox): icone di stato e voce «Apri in SolGest»
+  nel menu del tasto destro. Parla con il programma attraverso un socket nel gruppo di app
+  `55MJAAFUNP.it.ipernova.escodocs` (`~/Library/Group Containers/`). Il prefisso è il Team ID di Ipernova srl e deve
+  essere quello del certificato che firma: lo passa la ricetta Craft (opzione `macTeamId`, variabile CMake
+  `SOCKETAPI_TEAM_IDENTIFIER_PREFIX`). Con la firma ad hoc l'estensione può non caricarsi o non raggiungere il
+  socket: l'integrazione con il Finder va provata con la build firmata Developer ID.
+- **Cartelle di SolGest** (`src/gui/solgest/`): come su Windows. «Progetti» e «Progetti futuri» stanno in
+  `~/ESCO Docs`; una cartella nuova in «Progetti futuri» (o in «Progetti», per chi può pianificare) diventa un progetto
+  futuro con conferma, una nella radice una cartella libera (amministratore); spostare un progetto futuro in
+  «Progetti» lo pubblica con conferma. Con il nome proposto dal Finder («cartella senza titolo», «untitled folder»)
+  il programma aspetta che si dia un nome vero.
+- **Protezione delle cartelle dei progetti**: sul Mac **non c'è un gestore di copia** che fermi il Finder prima.
+  ESCO Docs corregge dopo, alla scansione successiva (circa mezzo minuto): una cartella di spazio rinominata o spostata
+  torna al suo posto con una notifica; «Progetti» o «Progetti futuri» rinominate tornano com'erano; una cartella di
+  spazio eliminata (finita nel Cestino) viene tolta dalla sincronizzazione e rimessa dal server, quindi riscaricata.
+  Una cartella di sincronizzazione che manca non viene sincronizzata come eliminazione, quindi i file sul server non
+  si perdono. Come su Windows resta possibile eliminare file e sottocartelle **dentro** un progetto se il ruolo ha la
+  scrittura: quelle eliminazioni arrivano al server (nel cestino di OpenCloud).
+- **Requisito reale: macOS 14.4 o successivo.** Le librerie Qt 6.12 della cache di Craft sono compilate per 14.4,
+  mentre `LSMinimumSystemVersion` nel bundle dice 13.3 (valore di Craft e di OpenCloud): su macOS 13 il programma non
+  parte.
+
+### Compilare
+
+Sul Mac servono Xcode (con gli strumenti a riga di comando) e Python 3.10 o successivo. Il Python di sistema (3.9) non
+basta: si usa [uv](https://docs.astral.sh/uv/) installato nella cartella dell'utente, senza Homebrew:
+
+```sh
+curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh   # ~/.local/bin/uv
+~/.local/bin/uv python install 3.12                                      # ~/.local/share/uv/python
+git clone --depth=1 https://invent.kde.org/kde/craftmaster.git ~/craft/CraftMaster/CraftMaster
+```
+
+Poi, dalla cartella del repository (Craft va in `~/craft/CraftMaster/macos-clang-arm64`; CMake, Ninja, Qt e le altre
+dipendenze arrivano dalla cache binaria di KDE):
+
+```sh
+admin/osx/craft.sh --setup
+admin/osx/craft.sh -c --unshelve "$PWD/.craft.shelf"
+admin/osx/craft.sh -c craft
+admin/osx/craft.sh -c --set "srcDir=$PWD" escodocs/esco-docs-desktop
+admin/osx/craft.sh -c --set "buildNumber=5" escodocs/esco-docs-desktop
+admin/osx/craft.sh -c --install-deps escodocs/esco-docs-desktop
+admin/osx/craft.sh -c --no-cache escodocs/esco-docs-desktop             # compila
+admin/osx/craft.sh -c --no-cache --test escodocs/esco-docs-desktop      # test
+admin/osx/craft.sh -c --no-cache --package escodocs/esco-docs-desktop   # ~/craft/binaries/ESCO_Docs-4.0.0.5-macos-arm64.dmg
+```
+
+`--setup` copia `craft_override.ini` in `~/craft/CraftMaster/macos-clang-arm64/etc/CraftSettings.ini`: dopo una
+modifica di `craft_override.ini` va rilanciato. Se il pacchetto è già installato, `--no-cache` non ricompila: dopo una
+modifica al codice si usa `-c --no-cache -i escodocs/esco-docs-desktop`.
+
+Il pacchetto lo fa `MacDMGPackager` di Craft (impostato in `craft_override.ini`): il bundle compilato `ESCODocs.app`
+diventa `ESCO Docs.app` (l'eseguibile dentro resta `ESCODocs`), con dentro le librerie e Qt, firmato ad hoc.
+
+**Test**: 35 programmi. `testcredentialmanager` scrive nel portachiavi: da una sessione SSH il portachiavi di login è
+chiuso e il test fallisce con «User interaction is not allowed», quindi va lanciato dal Terminale del Mac (o dopo
+`security unlock-keychain`). I test solo per Windows (cfapi, gestore di copia) sul Mac non ci sono.
+
+### Firmare e notarizzare
+
+Fuori dal Mac App Store il programma si firma con il certificato **«Developer ID Application: Ipernova srl
+(55MJAAFUNP)»** (da creare in developer.apple.com → Certificates, tipo «Developer ID Application», e da installare nel
+portachiavi di login del Mac con la sua chiave privata). Il Team ID deve restare 55MJAAFUNP: è compilato nel gruppo di
+app del programma e dell'estensione.
+
+Una volta sola, dal Terminale del Mac (non da SSH), si salva nel portachiavi la password specifica per l'app (creata su
+account.apple.com → Accesso e sicurezza → Password specifiche per le app):
+
+```sh
+xcrun notarytool store-credentials escodocs-notary --apple-id <Apple ID dello sviluppatore> --team-id 55MJAAFUNP
+```
+
+Poi, a ogni versione, partendo dal `.dmg` fatto da Craft:
+
+```sh
+hdiutil attach -nobrowse -readonly ~/craft/binaries/ESCO_Docs-4.0.0.5-macos-arm64.dmg
+mkdir -p ~/craft/binaries/firmato
+admin/osx/sign-notarize-dmg.sh "/Volumes/ESCO_Docs-4.0.0.5-macos-arm64/ESCO Docs.app" \
+    ~/craft/binaries/firmato/ESCO_Docs-4.0.0.5-macos-arm64.dmg escodocs-notary
+hdiutil detach /Volumes/ESCO_Docs-4.0.0.5-macos-arm64
+```
+
+Lo script `admin/osx/sign-notarize-dmg.sh` copia il bundle e lo firma dall'interno verso l'esterno, sempre con il
+runtime protetto (`--options runtime`) e la marca temporale (`--timestamp`):
+
+1. librerie, plugin di Qt ed `escodocscmd`;
+2. i framework di Qt;
+3. `FinderSyncExt.appex` con i suoi entitlement (sandbox e gruppo di app, ripresi dalla firma di xcodebuild);
+4. `ESCO Docs.app` con `admin/osx/escodocs.entitlements` (lo stesso gruppo di app, così macOS non chiede il permesso
+   di accedere ai dati di un'altra app).
+
+Poi verifica la firma (`codesign --verify --deep --strict`), crea il `.dmg` con il collegamento ad Applicazioni
+(`hdiutil create … -format ULMO`), firma il `.dmg`, lo manda ad Apple (`xcrun notarytool submit … --keychain-profile
+escodocs-notary --wait`), attacca il ticket (`xcrun stapler staple`) e controlla con `spctl`. Con `SIGN_IDENTITY=-`
+firma ad hoc, per provare lo script senza certificato.
+
+**Portachiavi da SSH**: in una sessione SSH il portachiavi di login è chiuso e `codesign` fallisce
+(`errSecInternalComponent`). Due strade, tutte e due fatte dall'utente, senza scrivere la password in file o script:
+
+- lanciare lo script dal Terminale del Mac (anche con Condivisione schermo); la prima volta macOS chiede se
+  `codesign` può usare la chiave: «Consenti sempre»;
+- oppure, nella sessione SSH, prima dello script: `security unlock-keychain ~/Library/Keychains/login.keychain-db`
+  (chiede la password del Mac) e, una volta sola, `security set-key-partition-list -S apple-tool:,apple:,codesign:
+  -s ~/Library/Keychains/login.keychain-db`, così `codesign` può usare la chiave senza finestra.
+
+### Distribuire
+
+Il `.dmg` firmato e notarizzato va nella pagina `https://esco.ipernova.uk/download/` accanto all'installer di
+Windows, con il suo SHA-256 (`shasum -a 256`). L'utente lo apre, trascina «ESCO Docs» in Applicazioni e, se macOS lo
+chiede, attiva l'estensione del Finder (Impostazioni di Sistema → Generali → Elementi login ed estensioni). Senza firma
+Developer ID e notarizzazione macOS blocca il programma scaricato: la build ad hoc serve solo per le prove.
+
+Il Mac App Store è un'altra strada (app in sandbox, firma «Apple Distribution», pacchetto `.pkg` firmato con «Mac
+Installer Distribution»): oggi il programma non ne rispetta i requisiti.

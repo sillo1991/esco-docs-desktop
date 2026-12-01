@@ -239,20 +239,23 @@ private Q_SLOTS:
 
     void testProjectFolderOpensThePlantPage()
     {
-        const auto *e = sampleInfo(true, false).entry(u"s-arpaia"_s);
+        const auto info = sampleInfo(true, false);
+        const auto *e = info.entry(u"s-arpaia"_s);
         QCOMPARE(siteUrl(QUrl(u"https://solgest.example.it"_s), *e, u"/"_s), QUrl(u"https://solgest.example.it/impianti/6"_s));
     }
 
     void testSubfolderOpensTheDocumentsPage()
     {
-        const auto *e = sampleInfo(true, false).entry(u"s-arpaia"_s);
+        const auto info = sampleInfo(true, false);
+        const auto *e = info.entry(u"s-arpaia"_s);
         const QUrl url = siteUrl(QUrl(u"https://solgest.example.it"_s), *e, u"/Foto cantiere"_s);
         QCOMPARE(url.toString(QUrl::FullyEncoded), u"https://solgest.example.it/documenti?spazio=s-arpaia&percorso=/Foto%20cantiere"_s);
     }
 
     void testFreeFolderOpensTheDocumentsPage()
     {
-        const auto *e = sampleInfo(true, false).entry(u"s-amm"_s);
+        const auto info = sampleInfo(true, false);
+        const auto *e = info.entry(u"s-amm"_s);
         QCOMPARE(
             siteUrl(QUrl(u"https://solgest.example.it"_s), *e, u"/"_s).toString(QUrl::FullyEncoded), u"https://solgest.example.it/documenti?spazio=s-amm"_s);
     }

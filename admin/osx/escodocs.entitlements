@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Programma principale di ESCO Docs sul Mac (distribuzione Developer ID, fuori dal Mac App Store).
+  Il gruppo di app è lo stesso dell'estensione del Finder: lì dentro c'è il socket di «Apri in SolGest» e delle icone.
+  Senza questa voce macOS 15 e successivi chiedono all'utente il permesso di accedere ai dati di un'altra app.
+  Deve corrispondere a SOCKETAPI_TEAM_IDENTIFIER_PREFIX + APPLICATION_REV_DOMAIN (ricetta Craft, opzione macTeamId).
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>55MJAAFUNP.it.ipernova.escodocs</string>
+	</array>
+</dict>
+</plist>
