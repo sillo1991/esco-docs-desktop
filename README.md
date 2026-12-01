@@ -43,7 +43,13 @@ richiesta, come prevede la GPL. Il README originale è in [README.opencloud.md](
   aggiungono da soli e alla pubblicazione la cartella passa in `Progetti` senza riscaricare i file
   (`FolderMan::relocateFolder`). Una cartella creata in `Progetti futuri` diventa un progetto futuro, una creata nella
   radice dall'amministratore della piattaforma una cartella libera (con conferma); spostare un progetto futuro in
-  `Progetti` lo pubblica. Le cartelle non ammesse restano sul PC, non sincronizzate, con una notifica e l'elenco
+  `Progetti` lo pubblica. Anche una cartella creata in `Progetti` da chi può pianificare (Direzione e amministratore
+  della piattaforma, `can_plan`) diventa un progetto futuro, con conferma, appena ha un nome vero (non «Nuova
+  cartella»): SolGest le dà numero e nome (`ESC-0014-…`) ed ESCO Docs la sposta in `Progetti futuri` con quel nome e
+  con i file dentro, che si caricano nello spazio del progetto. Non si pubblica niente: in `Progetti` il progetto
+  arriva solo con la pubblicazione. Per chi non può pianificare, se si risponde no o se SolGest rifiuta, la cartella
+  resta in `Progetti` con i suoi file, non sincronizzata. Le cartelle non ammesse restano sul PC, non sincronizzate,
+  con una notifica e l'elenco
   «Non sincronizzate» nel menu dell'icona. Le chiamate usano il token dell'account (client OpenID Connect
   `escodocs-desktop`, destinatario `solgest`) e solo quattro rotte di SolGest. Con un server senza questa API il
   programma torna alla regola del prefisso.

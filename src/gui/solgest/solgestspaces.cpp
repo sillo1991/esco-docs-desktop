@@ -7,6 +7,7 @@
 #include "libsync/theme.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QRegularExpression>
 #include <QUrlQuery>
@@ -167,16 +168,19 @@ LocalAction actionForNewItem(Group group, bool isDir, const QString &name, const
     if (!isDir) {
         return LocalAction::RefuseFile;
     }
-    if (group == Group::Projects) {
-        // anche se è il nome di un impianto: le cartelle dei progetti le crea ESCO Docs, mai l'utente
-        return info.entryByName(group, name) ? LocalAction::WaitForSpace : LocalAction::RefuseInProjects;
-    }
     if (info.entryByName(group, name)) {
         return LocalAction::WaitForSpace;
     }
-    const bool allowed = group == Group::FutureProjects ? info.canPlan : info.canManageFolders;
+    const bool allowed = group == Group::Root ? info.canManageFolders : info.canPlan;
     if (!allowed) {
-        return group == Group::FutureProjects ? LocalAction::RefuseNoPlanPermission : LocalAction::RefuseNoFolderPermission;
+        switch (group) {
+        case Group::Projects:
+            return LocalAction::RefuseInProjects;
+        case Group::FutureProjects:
+            return LocalAction::RefuseNoPlanPermission;
+        case Group::Root:
+            return LocalAction::RefuseNoFolderPermission;
+        }
     }
     if (looksLikeProjectCode(name)) {
         return LocalAction::RefuseReservedName;
@@ -184,7 +188,35 @@ LocalAction actionForNewItem(Group group, bool isDir, const QString &name, const
     if (isDefaultFolderName(name)) {
         return LocalAction::WaitForName;
     }
-    return group == Group::FutureProjects ? LocalAction::CreateFutureProject : LocalAction::CreateRootFolder;
+    // da «Progetti» nasce un progetto futuro, mai un impianto pubblicato: la pubblicazione resta un passo a parte
+    return group == Group::Root ? LocalAction::CreateRootFolder : LocalAction::CreateFutureProject;
+}
+
+QJsonObject futureProjectRequest(const QString &folderName)
+{
+    return QJsonObject{{u"name"_s, folderName.trimmed()}};
+}
+
+std::optional<QString> createdFolderName(int httpStatus, const QJsonObject &body)
+{
+    if (httpStatus != 201) {
+        return std::nullopt;
+    }
+    return body.value("name"_L1).toString();
+}
+
+MoveResult moveToServerName(const QString &path, const QString &targetDir, const QString &serverName)
+{
+    const QString name = serverName.isEmpty() ? QFileInfo(QDir::cleanPath(path)).fileName() : serverName;
+    const QString target = QDir::cleanPath(targetDir) + '/'_L1 + name;
+    if (target == QDir::cleanPath(path)) {
+        return MoveResult::Moved;
+    }
+    // stessa cartella con un'altra grafia (solo maiuscole) non è un conflitto: la si rinomina e basta
+    if (!samePath(target, path) && QFileInfo::exists(target)) {
+        return MoveResult::TargetExists;
+    }
+    return QDir().rename(path, target) ? MoveResult::Moved : MoveResult::Failed;
 }
 
 QUrl siteUrl(const QUrl &serverUrl, const SpaceEntry &entry, const QString &relativePath)

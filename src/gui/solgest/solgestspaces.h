@@ -15,7 +15,8 @@
 namespace OCC::Solgest {
 
 /**
- * Regole di ESCO Docs per le cartelle di SolGest, senza rete né disco (si provano nei test).
+ * Regole di ESCO Docs per le cartelle di SolGest, senza rete (si provano nei test). Tocca il disco solo
+ * moveToServerName.
  *
  * La radice di sincronizzazione ha tre gruppi: la radice stessa (cartelle libere), «Progetti»
  * (impianti pubblicati) e «Progetti futuri» (impianti non ancora pubblicati). Quale spazio va dove
@@ -80,7 +81,10 @@ OPENCLOUD_GUI_EXPORT bool samePath(const QString &a, const QString &b);
 
 /** Che cosa fare di una cartella o di un file nuovo comparso in un gruppo. */
 enum class LocalAction {
-    /** Cartella nuova in «Progetti futuri» con plants.plan: progetto futuro (POST /api/plants/future). */
+    /**
+     * Cartella nuova in «Progetti futuri» o in «Progetti» con plants.plan: progetto futuro (POST /api/plants/future).
+     * Da «Progetti» la cartella passa poi in «Progetti futuri» (richiesta dell'utente del 1/12/2026).
+     */
     CreateFutureProject,
     /** Cartella nuova nella radice dell'amministratore della piattaforma: cartella libera (POST /api/admin/docs/folders). */
     CreateRootFolder,
@@ -88,7 +92,7 @@ enum class LocalAction {
     WaitForName,
     /** C'è già lo spazio di SolGest con questo nome: la cartella si collega appena lo spazio arriva. */
     WaitForSpace,
-    /** In «Progetti» non si creano cartelle: un impianto nasce da un progetto futuro o dai portali. */
+    /** In «Progetti» senza plants.plan: un impianto nasce da un progetto futuro o dai portali. */
     RefuseInProjects,
     /** «Progetti futuri» senza il permesso plants.plan. */
     RefuseNoPlanPermission,
@@ -101,6 +105,24 @@ enum class LocalAction {
 };
 
 OPENCLOUD_GUI_EXPORT LocalAction actionForNewItem(Group group, bool isDir, const QString &name, const SpacesInfo &info);
+
+/** Corpo di POST /api/plants/future: solo il nome scritto dall'utente, come il sito e le app. */
+OPENCLOUD_GUI_EXPORT QJsonObject futureProjectRequest(const QString &folderName);
+
+/**
+ * Nome della cartella calcolato da SolGest se la creazione (progetto futuro o cartella libera) è riuscita
+ * (201), std::nullopt se il server l'ha rifiutata: allora la cartella resta dov'è.
+ */
+OPENCLOUD_GUI_EXPORT std::optional<QString> createdFolderName(int httpStatus, const QJsonObject &body);
+
+enum class MoveResult { Moved, TargetExists, Failed };
+
+/**
+ * Porta la cartella  path in  targetDir con il nome dato da SolGest ( serverName), con tutti i file dentro.
+ * Non sovrascrive mai: se la destinazione c'è già o lo spostamento non riesce (un file aperto), la cartella resta
+ * dov'è.
+ */
+OPENCLOUD_GUI_EXPORT MoveResult moveToServerName(const QString &path, const QString &targetDir, const QString &serverName);
 
 /** Vero per i nomi che Esplora file e Finder danno alle cartelle nuove («Nuova cartella (2)», «untitled folder»…). */
 OPENCLOUD_GUI_EXPORT bool isDefaultFolderName(const QString &name);

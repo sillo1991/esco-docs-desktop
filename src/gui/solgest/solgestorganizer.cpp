@@ -102,6 +102,14 @@ QString refuseReason(LocalAction action)
     }
 }
 
+QString alreadyThere(const QString &serverName, const QString &targetDir)
+{
+    return QCoreApplication::translate("Solgest",
+        "SolGest l'ha creata con il nome «%1», ma in «%2» c'è già una cartella con questo nome. I tuoi file sono ancora qui: spostali a mano "
+        "dentro «%1».")
+        .arg(serverName, QDir::toNativeSeparators(targetDir));
+}
+
 QString serverMessage(const JsonJob *job)
 {
     const QString message = job->data().value("message"_L1).toString();
@@ -484,14 +492,23 @@ void SolgestOrganizer::handleNewItems()
     }
     for (auto it = _renameLater.begin(); it != _renameLater.end();) {
         const QString from = it.key();
-        const QString to = parentOf(from) + '/'_L1 + it.value();
+        const QString to = it.value();
         if (!QFileInfo::exists(from)) {
             it = _renameLater.erase(it);
-        } else if (QDir().rename(from, to)) {
+            continue;
+        }
+        switch (moveToServerName(from, parentOf(to), nameOf(to))) {
+        case MoveResult::Moved:
             _awaitingSpace.insert(to, now);
             it = _renameLater.erase(it);
-        } else {
+            break;
+        case MoveResult::TargetExists:
+            block(from, alreadyThere(nameOf(to), parentOf(to)));
+            it = _renameLater.erase(it);
+            break;
+        case MoveResult::Failed:
             ++it;
+            break;
         }
     }
 
@@ -524,7 +541,7 @@ void SolgestOrganizer::handleNewItem(Group group, const QString &path, bool isDi
     switch (action) {
     case LocalAction::CreateFutureProject:
         unblock(path);
-        askCreateFutureProject(path);
+        askCreateFutureProject(path, group);
         return;
     case LocalAction::CreateRootFolder:
         unblock(path);
@@ -534,8 +551,8 @@ void SolgestOrganizer::handleNewItem(Group group, const QString &path, bool isDi
         // la prima volta l'utente sta probabilmente ancora scrivendo il nome; se resta così, glielo si dice
         if (_waitingForName.contains(path)) {
             block(path,
-                group == Group::FutureProjects ? tr("Dai un nome alla cartella: diventerà il nome del progetto futuro.")
-                                               : tr("Dai un nome alla cartella: diventerà il nome della cartella condivisa."));
+                group == Group::Root ? tr("Dai un nome alla cartella: diventerà il nome della cartella condivisa.")
+                                     : tr("Dai un nome alla cartella: diventerà il nome del progetto futuro."));
         } else {
             // si riguarda al prossimo riallineamento (circa mezzo minuto), non subito: Esplora file crea la
             // cartella con il nome proposto e l'utente lo cambia nei secondi dopo
@@ -554,15 +571,20 @@ void SolgestOrganizer::handleNewItem(Group group, const QString &path, bool isDi
 
 // --- Creazione dalle cartelle --------------------------------------------------------------------------------
 
-void SolgestOrganizer::askCreateFutureProject(const QString &path)
+void SolgestOrganizer::askCreateFutureProject(const QString &path, Group group)
 {
     const QString name = nameOf(path).trimmed();
     _busy.insert(path);
-    auto *box = questionBox(tr("Nuovo progetto futuro"),
-        tr("Creare il progetto futuro «%1»?\n\nSolGest gli dà il prossimo numero di progetto e la cartella prende il nome completo "
-           "(«%2…-%1»). Finché non viene pubblicato lo vedono solo la Direzione e l'amministratore della piattaforma.")
-            .arg(name, Theme::instance()->projectSpacePrefix()),
-        tr("Crea progetto futuro"));
+    const QString numbering =
+        tr("SolGest gli dà il prossimo numero di progetto e la cartella prende il nome completo («%1…-%2»). Finché non viene pubblicato lo vedono "
+           "solo la Direzione e l'amministratore della piattaforma.")
+            .arg(Theme::instance()->projectSpacePrefix(), name);
+    // da «Progetti» la cartella passa in «Progetti futuri»: lo si dice prima, perché la vedrà spostarsi
+    const QString question = group == Group::Projects
+        ? tr("Creare il progetto futuro «%1»?\n\nLa cartella va in «%2»: diventerà un progetto in «%3» quando lo pubblicherai. %4")
+              .arg(name, groupLabel(Group::FutureProjects), groupLabel(Group::Projects), numbering)
+        : tr("Creare il progetto futuro «%1»?\n\n%2").arg(name, numbering);
+    auto *box = questionBox(tr("Nuovo progetto futuro"), question, tr("Crea progetto futuro"));
     connect(box, &QMessageBox::finished, this, [this, box, path, name] {
         if (box->buttonRole(box->clickedButton()) != QMessageBox::AcceptRole || !_accountState) {
             _busy.remove(path);
@@ -570,11 +592,12 @@ void SolgestOrganizer::askCreateFutureProject(const QString &path)
             return;
         }
         auto account = _accountState->account();
-        auto *job = new JsonJob(account, account->url(), u"/api/plants/future"_s, "POST", QJsonObject{{u"name"_s, name}}, QNetworkRequest{}, this);
+        auto *job = new JsonJob(account, account->url(), u"/api/plants/future"_s, "POST", futureProjectRequest(name), QNetworkRequest{}, this);
         connect(job, &JsonJob::finishedSignal, this, [this, job, path] {
             _busy.remove(path);
-            if (job->httpStatusCode() == 201) {
-                createdOnServer(path, job->data().value("name"_L1).toString());
+            if (const auto created = createdFolderName(job->httpStatusCode(), job->data())) {
+                // un progetto futuro sta sempre in «Progetti futuri», anche se la cartella è nata in «Progetti»
+                createdOnServer(path, *created, groupPath(syncRoot(), Group::FutureProjects));
             } else {
                 block(path, tr("Progetto non creato: %1").arg(serverMessage(job)));
             }
@@ -603,8 +626,8 @@ void SolgestOrganizer::askCreateRootFolder(const QString &path)
         auto *job = new JsonJob(account, account->url(), u"/api/admin/docs/folders"_s, "POST", QJsonObject{{u"name"_s, name}}, QNetworkRequest{}, this);
         connect(job, &JsonJob::finishedSignal, this, [this, job, path] {
             _busy.remove(path);
-            if (job->httpStatusCode() == 201) {
-                createdOnServer(path, job->data().value("name"_L1).toString());
+            if (const auto created = createdFolderName(job->httpStatusCode(), job->data())) {
+                createdOnServer(path, *created, parentOf(path));
             } else {
                 block(path, tr("Cartella non creata: %1").arg(serverMessage(job)));
             }
@@ -614,20 +637,27 @@ void SolgestOrganizer::askCreateRootFolder(const QString &path)
     showBox(box);
 }
 
-void SolgestOrganizer::createdOnServer(const QString &path, const QString &serverName)
+void SolgestOrganizer::createdOnServer(const QString &path, const QString &serverName, const QString &targetDir)
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    QString target = path;
-    if (!serverName.isEmpty() && serverName != nameOf(path)) {
-        target = parentOf(path) + '/'_L1 + serverName;
-        if (!QDir().rename(path, target)) {
-            // un file aperto dentro la cartella impedisce di rinominarla: si riprova a ogni scansione
-            _renameLater.insert(path, serverName);
-            notify(tr("Chiudi i file aperti in «%1»").arg(nameOf(path)),
-                tr("SolGest l'ha creata con il nome «%1»: ESCO Docs la rinomina e la sincronizza appena i file sono chiusi.").arg(serverName));
-            refreshSpaces();
-            return;
-        }
+    const QString target = QDir::cleanPath(targetDir) + '/'_L1 + (serverName.isEmpty() ? nameOf(path) : serverName);
+    // «Progetti futuri» nasce al riallineamento: per chi è appena diventato Direzione può non esserci ancora
+    QDir().mkpath(targetDir);
+    switch (moveToServerName(path, targetDir, serverName)) {
+    case MoveResult::Moved:
+        break;
+    case MoveResult::TargetExists:
+        // creata in SolGest, ma il posto è occupato: la cartella dell'utente resta dov'è con i suoi file
+        block(path, alreadyThere(nameOf(target), targetDir));
+        refreshSpaces();
+        return;
+    case MoveResult::Failed:
+        // un file aperto dentro la cartella impedisce di spostarla: si riprova a ogni scansione
+        _renameLater.insert(path, target);
+        notify(tr("Chiudi i file aperti in «%1»").arg(nameOf(path)),
+            tr("SolGest l'ha creata con il nome «%1»: ESCO Docs la sposta e la sincronizza appena i file sono chiusi.").arg(nameOf(target)));
+        refreshSpaces();
+        return;
     }
     _awaitingSpace.insert(target, now);
     notify(tr("«%1» creata in SolGest").arg(nameOf(target)), tr("La cartella si sincronizza tra pochi secondi, con i file che ci hai messo."));

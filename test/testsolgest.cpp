@@ -36,6 +36,12 @@ SpacesInfo sampleInfo(bool canPlan, bool canManageFolders)
     info.canManageFolders = canManageFolders;
     return info;
 }
+
+bool writeFile(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::WriteOnly) && f.write("ESCO") == 4;
+}
 }
 
 class TestSolgest : public QObject
@@ -117,9 +123,83 @@ private Q_SLOTS:
         QCOMPARE(actionForNewItem(Group::Root, true, u"Commerciale"_s, sampleInfo(true, false)), LocalAction::RefuseNoFolderPermission);
     }
 
-    void testNewFolderInProjectsIsRefusedEvenToTheAdmin()
+    void testNewFolderInProjectsOfAPlannerCreatesAFutureProject()
     {
-        QCOMPARE(actionForNewItem(Group::Projects, true, u"Impianto nuovo"_s, sampleInfo(true, true)), LocalAction::RefuseInProjects);
+        QCOMPARE(actionForNewItem(Group::Projects, true, u"prova michele"_s, sampleInfo(true, false)), LocalAction::CreateFutureProject);
+    }
+
+    void testNewFolderInProjectsIsRefusedWithoutThePlanPermission()
+    {
+        QCOMPARE(actionForNewItem(Group::Projects, true, u"Impianto nuovo"_s, sampleInfo(false, true)), LocalAction::RefuseInProjects);
+    }
+
+    void testDefaultNameInProjectsWaitsForTheRealOne()
+    {
+        QCOMPARE(actionForNewItem(Group::Projects, true, u"Nuova cartella"_s, sampleInfo(true, false)), LocalAction::WaitForName);
+    }
+
+    void testProjectCodeNameInProjectsIsReserved()
+    {
+        QCOMPARE(actionForNewItem(Group::Projects, true, u"ESC-0099 prova"_s, sampleInfo(true, false)), LocalAction::RefuseReservedName);
+    }
+
+    void testFutureProjectRequestHasOnlyTheName() { QCOMPARE(futureProjectRequest(u" prova michele "_s), QJsonObject({{u"name"_s, u"prova michele"_s}})); }
+
+    void testCreatedProjectGivesTheServerName()
+    {
+        const QJsonObject body{{u"plant_id"_s, 14}, {u"code"_s, u"ESC-0014"_s}, {u"name"_s, u"ESC-0014-Prova michele"_s}};
+        QCOMPARE(createdFolderName(201, body), std::optional(u"ESC-0014-Prova michele"_s));
+    }
+
+    void testRefusedProjectGivesNoName()
+    {
+        const QJsonObject body{{u"error"_s, u"conflict"_s}, {u"message"_s, u"Nome già usato"_s}};
+        QCOMPARE(createdFolderName(409, body), std::nullopt);
+    }
+
+    void testFolderFromProjectsGoesToFutureProjectsWithItsFiles()
+    {
+        QTemporaryDir dir;
+        const QString from = groupPath(dir.path(), Group::Projects) + u"/prova michele"_s;
+        const QString futureDir = groupPath(dir.path(), Group::FutureProjects);
+        QVERIFY(QDir().mkpath(from + u"/Foto"_s) && QDir().mkpath(futureDir) && writeFile(from + u"/Foto/tetto.jpg"_s));
+
+        moveToServerName(from, futureDir, u"ESC-0014-Prova michele"_s);
+
+        QVERIFY(QFileInfo::exists(futureDir + u"/ESC-0014-Prova michele/Foto/tetto.jpg"_s));
+    }
+
+    void testTakenNameIsReported()
+    {
+        QTemporaryDir dir;
+        const QString from = groupPath(dir.path(), Group::Projects) + u"/prova michele"_s;
+        const QString futureDir = groupPath(dir.path(), Group::FutureProjects);
+        QVERIFY(QDir().mkpath(from) && QDir().mkpath(futureDir + u"/ESC-0014-Prova michele"_s));
+
+        QCOMPARE(moveToServerName(from, futureDir, u"ESC-0014-Prova michele"_s), MoveResult::TargetExists);
+    }
+
+    void testTakenNameLeavesTheFolderWithItsFiles()
+    {
+        QTemporaryDir dir;
+        const QString from = groupPath(dir.path(), Group::Projects) + u"/prova michele"_s;
+        const QString futureDir = groupPath(dir.path(), Group::FutureProjects);
+        QVERIFY(QDir().mkpath(from) && QDir().mkpath(futureDir + u"/ESC-0014-Prova michele"_s) && writeFile(from + u"/offerta.pdf"_s));
+
+        moveToServerName(from, futureDir, u"ESC-0014-Prova michele"_s);
+
+        QVERIFY(QFileInfo::exists(from + u"/offerta.pdf"_s));
+    }
+
+    void testServerNameRenamesInPlace()
+    {
+        QTemporaryDir dir;
+        const QString futureDir = groupPath(dir.path(), Group::FutureProjects);
+        QVERIFY(QDir().mkpath(futureDir + u"/Nola nuova"_s) && writeFile(futureDir + u"/Nola nuova/offerta.pdf"_s));
+
+        moveToServerName(futureDir + u"/Nola nuova"_s, futureDir, u"ESC-0015-Nola nuova"_s);
+
+        QVERIFY(QFileInfo::exists(futureDir + u"/ESC-0015-Nola nuova/offerta.pdf"_s));
     }
 
     void testFileInAGroupIsRefused()

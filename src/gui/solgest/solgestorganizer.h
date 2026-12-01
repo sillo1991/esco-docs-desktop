@@ -32,12 +32,12 @@ namespace GraphApi {
  * - Ogni spazio va nel suo gruppo: «Progetti», «Progetti futuri» o la radice (vedi Solgest::groupForSpace).
  *   Gli spazi nuovi si aggiungono da soli; alla pubblicazione la cartella passa da «Progetti futuri» a
  *   «Progetti» senza riscaricare i file (FolderMan::relocateFolder).
- * - Una cartella nuova in «Progetti futuri» (con plants.plan) diventa un progetto futuro, una nella
- *   radice (amministratore della piattaforma) una cartella libera: si chiede conferma, si chiama l'API di
- *   SolGest, la cartella prende il nome dato dal server e si collega allo spazio appena c'è, con i file
- *   già messi dentro.
+ * - Una cartella nuova in «Progetti futuri» o in «Progetti» (con plants.plan) diventa un progetto futuro,
+ *   una nella radice (amministratore della piattaforma) una cartella libera: si chiede conferma, si chiama
+ *   l'API di SolGest, la cartella prende il nome dato dal server (da «Progetti» passa in «Progetti futuri»)
+ *   e si collega allo spazio appena c'è, con i file già messi dentro.
  * - Spostare un progetto futuro in «Progetti» vuol dire pubblicarlo, con la conferma del sito.
- * - Il resto (cartelle in «Progetti», senza permesso, file nei gruppi) resta dov'è, non sincronizzato:
+ * - Il resto (cartelle senza permesso, file nei gruppi) resta dov'è, non sincronizzato:
  *   notifica, elenco nel menu dell'icona e azione per spostarlo. I file dell'utente non si toccano mai.
  * - Le cartelle degli spazi non si rinominano né si spostano: se succede si rimettono a posto con un
  *   messaggio; su Windows il gestore di copia (solgest/copyhook) lo impedisce prima, in Esplora file.
@@ -92,9 +92,9 @@ private:
     void handleNewItems();
     void handleNewItem(Solgest::Group group, const QString &path, bool isDir);
 
-    void askCreateFutureProject(const QString &path);
+    void askCreateFutureProject(const QString &path, Solgest::Group group);
     void askCreateRootFolder(const QString &path);
-    void createdOnServer(const QString &path, const QString &serverName);
+    void createdOnServer(const QString &path, const QString &serverName, const QString &targetDir);
     void askPublish(Folder *future, const QString &movedTo);
     void publish(const QString &spaceId, const QString &currentPath, const QString &projectsPath);
     void moveBack(const QString &from, const QString &to, const QString &message);
@@ -120,7 +120,7 @@ private:
     QSet<QString> _waitingForName;
     /** Cartelle create in SolGest che aspettano il loro spazio, con l'ora della creazione. */
     QHash<QString, qint64> _awaitingSpace;
-    /** Cartelle da rinominare con il nome dato da SolGest appena si chiudono i file aperti dentro. */
+    /** Cartelle da spostare nel percorso dato da SolGest appena si chiudono i file aperti dentro. */
     QHash<QString, QString> _renameLater;
     /** Cartelle degli spazi sparite alla scansione precedente: si decide alla prossima. */
     QSet<QString> _missingOnce;
