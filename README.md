@@ -273,5 +273,60 @@ Windows, con il suo SHA-256 (`shasum -a 256`). L'utente lo apre, trascina «ESCO
 chiede, attiva l'estensione del Finder (Impostazioni di Sistema → Generali → Elementi login ed estensioni). Senza firma
 Developer ID e notarizzazione macOS blocca il programma scaricato: la build ad hoc serve solo per le prove.
 
-Il Mac App Store è un'altra strada (app in sandbox, firma «Apple Distribution», pacchetto `.pkg` firmato con «Mac
-Installer Distribution»): oggi il programma non ne rispetta i requisiti.
+### Mac App Store
+
+La versione per il Mac App Store è lo stesso codice compilato con l'opzione CMake **`BUILD_FOR_APP_STORE=ON`**
+(ricetta Craft: `--set appStore=True`). Spenta (predefinito), la build Developer ID e quella di Windows restano
+com'erano. Con l'opzione accesa:
+
+- **il programma gira in sandbox** (`admin/osx/mas/escodocs.entitlements`): rete in uscita, rete in entrata solo per
+  la risposta OAuth del browser su `127.0.0.1`, file scelti dall'utente, segnalibri, gruppo di app
+  `55MJAAFUNP.it.ipernova.escodocs` (con il Team ID davanti, ammesso nel Mac App Store senza registrarlo a parte);
+- **la cartella si sceglie dalla finestra di sistema**: nella procedura guidata il campo della cartella non si scrive
+  a mano; con «…» si sceglie dove metterla (di solito la cartella Inizio: se la cartella scelta non è vuota, dentro si
+  crea «ESCO Docs»). Il programma salva un segnalibro con ambito di sicurezza nelle impostazioni
+  (`MacSandbox/Bookmarks`) e a ogni avvio, prima di caricare le cartelle, lo risolve e apre l'accesso per tutta la
+  sessione (`src/gui/macsandbox*`). Se la cartella viene spostata il segnalibro la segue e si rinnova;
+- **avvio al login con `SMAppService`** invece del file in `~/Library/LaunchAgents`; l'utente lo vede in Impostazioni
+  di Sistema → Generali → Elementi login;
+- **niente** voce nella barra laterale del Finder (API `LSSharedFileList`, vietata in sandbox: l'utente trascina la
+  cartella), niente `pluginkit` (l'estensione del Finder la registra macOS; dopo il primo account il programma chiede
+  una volta di attivarla e apre le Impostazioni giuste), niente `/usr/bin/open -R` (si usa `NSWorkspace`), niente
+  `escodocscmd` nel bundle, niente Sparkle;
+- **impostazioni e registri** vanno nel contenitore del programma (`~/Library/Containers/it.ipernova.escodocs/`):
+  `QStandardPaths` lo fa da solo. Una build Developer ID già installata non viene migrata: è stata distribuita solo
+  per prova, quindi chi passa allo Store rifà l'accesso e sceglie la cartella (i file già scaricati si ritrovano
+  scegliendo la stessa cartella).
+
+Compilare e firmare, sul Mac:
+
+```sh
+admin/osx/craft.sh -c --set "appStore=True" escodocs/esco-docs-desktop
+admin/osx/craft.sh -c --no-cache -i escodocs/esco-docs-desktop
+admin/osx/craft.sh -c --no-cache --test escodocs/esco-docs-desktop
+admin/osx/craft.sh -c --no-cache --package escodocs/esco-docs-desktop
+APP="$HOME/craft/CraftMaster/macos-clang-arm64/build/escodocs/esco-docs-desktop/archive/Applications/KDE/ESCO Docs.app"
+
+# prova in sandbox su questo Mac (certificato di sviluppo, senza profili)
+admin/osx/build-mas-pkg.sh local-test "$APP" ~/mas-test
+open ~/mas-test/"ESCO Docs.app"
+
+# pacchetto per App Store Connect
+APP_PROFILE=~/Downloads/ESCO_Docs_Mac_App_Store.provisionprofile EXT_PROFILE=~/Downloads/ESCO_Docs_Finder_Mac_App_Store.provisionprofile MAS_BUILD=5 admin/osx/build-mas-pkg.sh "$APP" ~/craft/binaries/ESCO_Docs-4.0.0-mas.pkg
+
+# poi si torna alla build Developer ID
+admin/osx/craft.sh -c --set "appStore=False" escodocs/esco-docs-desktop
+```
+
+`admin/osx/build-mas-pkg.sh` copia il bundle, sistema `Info.plist` (versione di tre numeri e numero di build uguali
+nel programma e nell'estensione, categoria Produttività, `ITSAppUsesNonExemptEncryption` = NO, macOS minimo 14.4,
+via le chiavi di Sparkle), toglie il plugin `qmlls`, incorpora i due profili `embedded.provisionprofile` (controlla
+che siano di `it.ipernova.escodocs` e `it.ipernova.escodocs.FinderSyncExt`), firma dall'interno verso l'esterno con
+«Apple Distribution: Ipernova srl (55MJAAFUNP)» (librerie, plugin anche in `Resources/qml`, framework, estensione con
+`admin/osx/mas/findersync.entitlements`, programma) e crea il `.pkg` con `productbuild --component … /Applications
+--sign "3rd Party Mac Developer Installer: Ipernova srl (55MJAAFUNP)"`. Con `ASC_KEY_ID` e `ASC_ISSUER_ID` (chiave API
+di App Store Connect) lo controlla anche con `xcrun altool --validate-app`; altrimenti il controllo lo fa Transporter
+al caricamento. Come per la firma Developer ID, da SSH il portachiavi va prima sbloccato.
+
+Il `.pkg` si carica con l'app **Transporter** (Mac App Store) o con `xcrun altool --upload-package`; poi la build
+compare in App Store Connect → ESCO Docs → TestFlight, dove la si prova prima di mandarla in revisione.

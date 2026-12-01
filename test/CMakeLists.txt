@@ -73,6 +73,10 @@ opencloud_add_test(LongPath)
 
 opencloud_add_test(FolderMan)
 opencloud_add_test(Solgest)
+if(APPLE)
+    # cartelle scelte dall'utente nella versione del Mac App Store
+    opencloud_add_test(MacSandbox)
+endif()
 
 opencloud_add_test(OAuth)
 

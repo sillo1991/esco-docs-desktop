@@ -37,7 +37,10 @@ endif()
 add_subdirectory(resources)
 add_subdirectory(libsync)
 add_subdirectory(gui)
-add_subdirectory(cmd)
+# in sandbox un programma a riga di comando dentro il bundle non serve e non si può firmare con un suo profilo
+if(NOT BUILD_FOR_APP_STORE)
+    add_subdirectory(cmd)
+endif()
 
 if (WITH_CRASHREPORTER)
     add_subdirectory(crashreporter)

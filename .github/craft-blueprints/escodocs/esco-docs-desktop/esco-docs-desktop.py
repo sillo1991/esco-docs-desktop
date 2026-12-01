@@ -15,6 +15,8 @@ class subinfo(info.infoclass):
         self.options.dynamic.registerOption("forceAsserts", False)
         # Team ID Apple di Ipernova srl, lo stesso del certificato «Developer ID Application» che firmerà il Mac
         self.options.dynamic.registerOption("macTeamId", "55MJAAFUNP")
+        # versione per il Mac App Store (sandbox, BUILD_FOR_APP_STORE); il bundle si firma poi con admin/osx/build-mas-pkg.sh
+        self.options.dynamic.registerOption("appStore", False)
 
     def setTargets(self):
         # il sorgente arriva da srcDir; questo target serve solo a Craft
@@ -68,6 +70,8 @@ class Package(CMakePackageBase):
             # il gruppo di app condiviso con l'estensione del Finder (socket di «Apri in SolGest» e delle icone)
             # deve iniziare con il Team ID del certificato Developer ID, altrimenti la sandbox lo nega
             self.subinfo.options.configure.args += [f"-DSOCKETAPI_TEAM_IDENTIFIER_PREFIX={self.subinfo.options.dynamic.macTeamId}."]
+        if CraftCore.compiler.platform.isMacOS:
+            self.subinfo.options.configure.args += [f"-DBUILD_FOR_APP_STORE={'ON' if self.subinfo.options.dynamic.appStore else 'OFF'}"]
 
     def buildNumber(self):
         if self.subinfo.options.dynamic.buildNumber:

@@ -17,6 +17,10 @@
 #include "gui/newwizard/pages/accountconfiguredwizardpage.h"
 #include "libsync/filesystem.h"
 
+#ifdef BUILD_FOR_APP_STORE
+#include "gui/macsandbox.h"
+#endif
+
 namespace OCC::Wizard {
 
 AccountConfiguredSetupWizardState::AccountConfiguredSetupWizardState(SetupWizardContext *context)
@@ -57,6 +61,14 @@ void AccountConfiguredSetupWizardState::evaluatePage()
             emitEvaluationFailedError(tr("path must be absolute"));
             return;
         }
+#ifdef BUILD_FOR_APP_STORE
+        // in sandbox si può usare solo una cartella scelta nella finestra di sistema
+        if (!MacSandbox::isUserChosenFolder(syncTargetDir)) {
+            Q_EMIT evaluationFailed(tr("Scegli la cartella locale con il pulsante accanto al campo: macOS permette a ESCO Docs di usare solo le "
+                                       "cartelle scelte da te."));
+            return;
+        }
+#endif
 
         if (auto result = VfsPluginManager::instance().prepare(syncTargetDir, {}, VfsPluginManager::instance().bestAvailableVfsMode()); !result) {
             emitEvaluationFailedError(result.error());

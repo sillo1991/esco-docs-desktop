@@ -149,7 +149,10 @@ IF( APPLE )
             notifications/macnotifications.mm
             settingsdialog_mac.mm
             guiutility_mac.mm
-            folderwatcher_mac.cpp)
+            folderwatcher_mac.cpp
+            macsandbox.cpp
+            macsandbox_mac.mm)
+    target_link_libraries(OpenCloudGui PRIVATE "-framework FinderSync")
     set_source_files_properties(guiutility_mac.mm PROPERTIES COMPILE_DEFINITIONS SOCKETAPI_TEAM_IDENTIFIER_PREFIX="${SOCKETAPI_TEAM_IDENTIFIER_PREFIX}")
 elseif( WIN32 )
     target_sources(OpenCloudGui PRIVATE

@@ -86,6 +86,14 @@ if (APPLE)
     # this option builds the shell integration, currently only available on MacOS
     ## -DBUILD_SHELL_INTEGRATION=OFF
     option(BUILD_SHELL_INTEGRATION "BUILD_SHELL_INTEGRATION" ON)
+    # versione per il Mac App Store: programma in sandbox, cartella scelta dall'utente (segnalibro con ambito di
+    # sicurezza), avvio al login con SMAppService, niente escodocscmd, niente pluginkit né barra laterale del Finder.
+    # Spenta, la build Developer ID resta com'era. Firma e pacchetto: admin/osx/build-mas-pkg.sh
+    ## -DBUILD_FOR_APP_STORE=ON
+    option(BUILD_FOR_APP_STORE "Build the sandboxed Mac App Store version" OFF)
+    if(BUILD_FOR_APP_STORE)
+        add_compile_definitions(BUILD_FOR_APP_STORE)
+    endif()
 endif()
 
 # build the auto updater component

@@ -27,6 +27,7 @@
 #include "gui/accountsettings.h"
 #include "gui/fetchserversettings.h"
 #include "gui/folderwizard/folderwizard.h"
+#include "gui/guiutility.h"
 #include "gui/newwizard/setupwizardcontroller.h"
 #include "gui/notifications/systemnotification.h"
 #include "gui/notifications/systemnotificationmanager.h"
@@ -250,6 +251,11 @@ AccountStatePtr Application::addNewAccount(AccountPtr newAccount)
 
     // showing the UI to show the user that the account has been added successfully
     showSettings();
+
+#ifdef BUILD_FOR_APP_STORE
+    // Mac App Store: chiede di attivare l'estensione del Finder, che macOS non attiva da solo
+    Utility::startShellIntegration();
+#endif
 
     return accountStatePtr;
 }

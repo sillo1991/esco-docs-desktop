@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  ESCO Docs per il Mac App Store (BUILD_FOR_APP_STORE), programma principale. Usato da admin/osx/build-mas-pkg.sh.
+  - sandbox, obbligatoria nel Mac App Store;
+  - network.client: server OpenCloud e SolGest; network.server: l'accesso OAuth riceve la risposta del browser su
+    http://127.0.0.1 (QTcpServer in src/libsync/creds/oauth.cpp);
+  - files.user-selected.read-write e files.bookmarks.app-scope: la cartella ESCO Docs scelta dall'utente, riaperta
+    a ogni avvio con un segnalibro con ambito di sicurezza (src/gui/macsandbox_mac.mm);
+  - gruppo di app con il Team ID: lo stesso dell'estensione del Finder (porta Mach «…socketApi»);
+  - application-identifier e team-identifier: richiesti da App Store Connect e TestFlight, devono essere uguali a
+    quelli del profilo «Mac App Store» incorporato. Nelle prove locali (build-mas-pkg.sh local-test) si tolgono.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.network.server</key>
+	<true/>
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<key>com.apple.security.files.bookmarks.app-scope</key>
+	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>55MJAAFUNP.it.ipernova.escodocs</string>
+	</array>
+	<key>com.apple.application-identifier</key>
+	<string>55MJAAFUNP.it.ipernova.escodocs</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>55MJAAFUNP</string>
+</dict>
+</plist>

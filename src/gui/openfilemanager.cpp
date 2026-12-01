@@ -16,6 +16,9 @@
 #include "openfilemanager.h"
 #include "application.h"
 #include "common/utility.h"
+#ifdef BUILD_FOR_APP_STORE
+#include "gui/macsandbox.h"
+#endif
 
 #include <QDesktopServices>
 #include <QDir>
@@ -62,7 +65,7 @@ static QString findDefaultFileManager()
     QFileInfo fi;
     const auto &dirs = xdgDataDirs();
     for (const auto &dir : dirs) {
-        const QStringList subdirs { QStringLiteral("/applications/"), QStringLiteral("/applications/kde4/") };
+        const QStringList subdirs{QStringLiteral("/applications/"), QStringLiteral("/applications/kde4/")};
         for (const auto &subdir : subdirs) {
             fi.setFile(dir + subdir + fileName);
             if (fi.exists()) {
@@ -111,7 +114,12 @@ void showInFileManager(const QString &localPath)
             p.waitForFinished(5000);
         }
     } else if (Utility::isMac()) {
+#ifdef BUILD_FOR_APP_STORE
+        // in sandbox /usr/bin/open non parte: si passa da NSWorkspace
+        MacSandbox::revealInFinder(localPath);
+#else
         QProcess::startDetached(u"/usr/bin/open"_s, {u"-R"_s, localPath});
+#endif
     } else {
         QString app;
         QStringList args;

@@ -19,6 +19,9 @@
 #include "gui/application.h"
 #include "gui/folderman.h"
 #include "gui/logbrowser.h"
+#ifdef BUILD_FOR_APP_STORE
+#include "gui/macsandbox.h"
+#endif
 #include "gui/networkinformation.h"
 #include "gui/solgest/solgestorganizer.h"
 #include "libsync/configfile.h"
@@ -487,6 +490,11 @@ int main(int argc, char **argv)
         NetworkInformation::instance(); //
 
         platform->setApplication(&app);
+
+#ifdef BUILD_FOR_APP_STORE
+        // Mac App Store: prima di caricare le cartelle si riapre l'accesso a quelle scelte dall'utente
+        MacSandbox::restoreFolderAccess();
+#endif
 
         auto folderManager = FolderMan::createInstance();
 

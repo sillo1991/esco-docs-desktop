@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  ESCO Docs per il Mac App Store, estensione del Finder (FinderSyncExt.appex). Usato da admin/osx/build-mas-pkg.sh.
+  Sandbox e gruppo di app come nella firma di xcodebuild, più application-identifier e team-identifier del profilo
+  «Mac App Store» dell'estensione (it.ipernova.escodocs.FinderSyncExt).
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>55MJAAFUNP.it.ipernova.escodocs</string>
+	</array>
+	<key>com.apple.application-identifier</key>
+	<string>55MJAAFUNP.it.ipernova.escodocs.FinderSyncExt</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>55MJAAFUNP</string>
+</dict>
+</plist>

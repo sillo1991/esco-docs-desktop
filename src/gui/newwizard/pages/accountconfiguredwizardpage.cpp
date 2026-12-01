@@ -11,6 +11,10 @@
 #include <QDir>
 #include <QFileDialog>
 
+#ifdef BUILD_FOR_APP_STORE
+#include "gui/macsandbox.h"
+#endif
+
 
 namespace OCC::Wizard {
 
@@ -30,17 +34,42 @@ AccountConfiguredWizardPage::AccountConfiguredWizardPage(const QString &defaultS
     }
 
     connect(_ui->chooseLocalDirectoryButton, &QToolButton::clicked, this, [this]() {
+#ifdef BUILD_FOR_APP_STORE
+        // la finestra di sistema (NSOpenPanel) dà al programma in sandbox l'accesso alla cartella scelta
+        auto dialog = new QFileDialog(this, tr("Scegli dove mettere la cartella ESCO Docs"), MacSandbox::realHomePath());
+#else
         auto dialog = new QFileDialog(this, tr("Select the local folder"), _ui->localDirectoryLineEdit->text());
+#endif
         dialog->setFileMode(QFileDialog::Directory);
         dialog->setOption(QFileDialog::ShowDirsOnly);
 
-        connect(dialog, &QFileDialog::fileSelected, this, [this](const QString &directory) {
+        connect(dialog, &QFileDialog::fileSelected, this, [this](const QString &chosen) {
             // the directory chooser should guarantee that the directory exists
-            Q_ASSERT(QDir(directory).exists());
+            Q_ASSERT(QDir(chosen).exists());
+#ifdef BUILD_FOR_APP_STORE
+            QString bookmarkError;
+            if (!MacSandbox::rememberChosenFolder(chosen, &bookmarkError)) {
+                auto *box = new FontIconMessageBox({Resources::FontIcon::DefaultGlyphes::Warning}, tr("Sync location not supported"),
+                    tr("ESCO Docs non riesce a ricordare la cartella scelta: %1").arg(bookmarkError), QMessageBox::Ok, this);
+                box->setAttribute(Qt::WA_DeleteOnClose);
+                box->open();
+                return;
+            }
+            const QString directory = MacSandbox::syncRootInside(chosen, Theme::instance()->appNameGUI());
+            if (!QDir().mkpath(directory)) {
+                auto *box = new FontIconMessageBox({Resources::FontIcon::DefaultGlyphes::Warning}, tr("Sync location not supported"),
+                    tr("Impossibile creare la cartella %1").arg(QDir::toNativeSeparators(directory)), QMessageBox::Ok, this);
+                box->setAttribute(Qt::WA_DeleteOnClose);
+                box->open();
+                return;
+            }
+#else
+            const QString &directory = chosen;
+#endif
 
             if (auto result = VfsPluginManager::instance().prepare(directory, {}, VfsPluginManager::instance().bestAvailableVfsMode()); !result) {
-                auto *box =
-                    new FontIconMessageBox({Resources::FontIcon::DefaultGlyphes::Warning}, tr("Sync location not supported"), result.error(), QMessageBox::Ok, this);
+                auto *box = new FontIconMessageBox(
+                    {Resources::FontIcon::DefaultGlyphes::Warning}, tr("Sync location not supported"), result.error(), QMessageBox::Ok, this);
                 box->setAttribute(Qt::WA_DeleteOnClose);
                 box->open();
                 return;
@@ -57,9 +86,7 @@ AccountConfiguredWizardPage::AccountConfiguredWizardPage(const QString &defaultS
     });
 
     // for selective sync, we run the folder wizard right after this wizard, thus don't have to specify a local directory
-    connect(_ui->configureSyncManuallyRadioButton, &QRadioButton::toggled, this, [this](bool checked) {
-        _ui->localDirectoryGroupBox->setEnabled(!checked);
-    });
+    connect(_ui->configureSyncManuallyRadioButton, &QRadioButton::toggled, this, [this](bool checked) { _ui->localDirectoryGroupBox->setEnabled(!checked); });
 
     // toggle once to have the according handlers set up the initial UI state
     _ui->advancedConfigGroupBox->setChecked(true);
@@ -76,7 +103,26 @@ AccountConfiguredWizardPage::AccountConfiguredWizardPage(const QString &defaultS
         [this, enableResetLocalDirectoryButton]() { _ui->resetLocalDirectoryButton->setEnabled(enableResetLocalDirectoryButton()); });
     connect(_ui->resetLocalDirectoryButton, &QToolButton::clicked, this,
         [this, defaultSyncTargetDir]() { _ui->localDirectoryLineEdit->setText(QDir::toNativeSeparators(defaultSyncTargetDir)); });
+
+#ifdef BUILD_FOR_APP_STORE
+    // in sandbox la cartella si sceglie solo dalla finestra di sistema: niente percorso scritto a mano, niente valore
+    // predefinito (sarebbe nel contenitore del programma, nascosto all'utente), niente configurazione manuale
+    _ui->advancedConfigGroupBox->setVisible(true);
+    _ui->advancedConfigGroupBox->setChecked(true);
+    _ui->configureSyncManuallyRadioButton->setVisible(false);
+    _ui->resetLocalDirectoryButton->setVisible(false);
+    _ui->localDirectoryLineEdit->setReadOnly(true);
+    _ui->localDirectoryLineEdit->setPlaceholderText(tr("Scegli la cartella con il pulsante qui accanto"));
+    _ui->chooseLocalDownloadDirectoryLabel->setText(
+        tr("Scegli dove mettere la cartella ESCO Docs (di solito la tua cartella Inizio). Se scegli una cartella non vuota, ESCO Docs crea "
+           "dentro la cartella «ESCO Docs»."));
+    _ui->chooseLocalDownloadDirectoryLabel->setWordWrap(true);
+    if (!MacSandbox::isUserChosenFolder(userChosenSyncTargetDir)) {
+        _ui->localDirectoryLineEdit->clear();
+    }
+#endif
 }
+
 
 AccountConfiguredWizardPage::~AccountConfiguredWizardPage() noexcept
 {

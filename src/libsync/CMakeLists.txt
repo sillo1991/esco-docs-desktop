@@ -133,6 +133,10 @@ if ( APPLE )
          /System/Library/Frameworks/AppKit.framework
          /System/Library/Frameworks/IOKit.framework
     )
+    if(BUILD_FOR_APP_STORE)
+        # avvio al login con SMAppService (Utility::setLaunchOnStartup)
+        target_link_libraries(libsync PRIVATE /System/Library/Frameworks/ServiceManagement.framework)
+    endif()
 endif()
 
 if(Inotify_FOUND)

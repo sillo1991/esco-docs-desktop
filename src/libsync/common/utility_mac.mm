@@ -31,6 +31,9 @@
 #include <CoreServices/CoreServices.h>
 #import <Foundation/NSFileManager.h>
 #import <Foundation/NSUserDefaults.h>
+#ifdef BUILD_FOR_APP_STORE
+#import <ServiceManagement/ServiceManagement.h>
+#endif
 
 #include <sys/sysctl.h>
 
@@ -38,6 +41,11 @@ namespace OCC {
 
 void Utility::setupFavLink(const QString &folder)
 {
+#ifdef BUILD_FOR_APP_STORE
+    // LSSharedFileList è deprecata e in sandbox non si può usare: nel Mac App Store la cartella si aggiunge
+    // alla barra laterale del Finder trascinandola
+    Q_UNUSED(folder)
+#else
     // Finder: Place under "Places"/"Favorites" on the left sidebar
     CFStringRef folderCFStr = CFStringCreateWithCString(nullptr, folder.toUtf8().data(), kCFStringEncodingUTF8);
     QScopeGuard freeFolder([folderCFStr]() { CFRelease(folderCFStr); });
@@ -54,6 +62,7 @@ void Utility::setupFavLink(const QString &folder)
             CFRelease(item);
         }
     }
+#endif
 }
 
 bool Utility::hasSystemLaunchOnStartup(const QString &appName)
@@ -62,6 +71,29 @@ bool Utility::hasSystemLaunchOnStartup(const QString &appName)
     return false;
 }
 
+#ifdef BUILD_FOR_APP_STORE
+// in sandbox non si scrive in ~/Library/LaunchAgents: il programma si registra come elemento di login con
+// SMAppService (macOS 13), che l'utente vede e può togliere in Impostazioni di Sistema → Generali → Elementi login
+bool Utility::hasLaunchOnStartup(const QString &appName)
+{
+    Q_UNUSED(appName)
+    return SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
+}
+
+void Utility::setLaunchOnStartup(const QString &appName, const QString &guiName, bool enable)
+{
+    Q_UNUSED(appName)
+    Q_UNUSED(guiName)
+    @autoreleasepool {
+        NSError *error = nil;
+        SMAppService *service = SMAppService.mainAppService;
+        const BOOL ok = enable ? [service registerAndReturnError:&error] : [service unregisterAndReturnError:&error];
+        if (!ok) {
+            qCWarning(lcUtility) << "SMAppService" << (enable ? "register" : "unregister") << "failed:" << QString::fromNSString(error.localizedDescription);
+        }
+    }
+}
+#else
 static Result<void, QString> writePlistToFile(NSString *plistFile, NSDictionary *plist)
 {
     NSError *error = nil;
@@ -79,8 +111,8 @@ static Result<void, QString> writePlistToFile(NSString *plistFile, NSDictionary 
         // returned, but: "This behavior might change in a future Qt version." So we play it safe,
         // and set both the user and the owner permissions to rwx.
         if (!QFile(plistDir.path())
-                 .setPermissions(QFileDevice::ReadOwner | QFileDevice::ReadUser | QFileDevice::WriteOwner | QFileDevice::WriteUser | QFileDevice::ExeOwner
-                     | QFileDevice::ExeUser)) {
+                .setPermissions(QFileDevice::ReadOwner | QFileDevice::ReadUser | QFileDevice::WriteOwner | QFileDevice::WriteUser | QFileDevice::ExeOwner
+                    | QFileDevice::ExeUser)) {
             qCInfo(lcUtility()) << "Failed to set directory permmissions for" << plistDir.path();
         }
     }
@@ -244,6 +276,7 @@ void Utility::setLaunchOnStartup(const QString &appName, const QString &guiName,
         }
     }
 }
+#endif
 
 #ifndef TOKEN_AUTH_ONLY
 bool Utility::hasDarkSystray()
