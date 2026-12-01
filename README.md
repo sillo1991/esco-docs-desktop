@@ -318,7 +318,13 @@ admin/osx/build-mas-pkg.sh local-test "$APP" ~/mas-test
 open ~/mas-test/"ESCO Docs.app"
 
 # pacchetto per App Store Connect
-APP_PROFILE=~/Downloads/ESCO_Docs_Mac_App_Store.provisionprofile EXT_PROFILE=~/Downloads/ESCO_Docs_Finder_Mac_App_Store.provisionprofile MAS_BUILD=5 admin/osx/build-mas-pkg.sh "$APP" ~/craft/binaries/ESCO_Docs-4.0.0-mas.pkg
+# (SIGN_IDENTITY e INSTALLER_IDENTITY con l'impronta SHA-1 se nei portachiavi ci sono certificati con lo stesso nome;
+#  ASC_KEY_ID e ASC_ISSUER_ID per il controllo con altool)
+APP_PROFILE=<profilo di it.ipernova.escodocs> EXT_PROFILE=<profilo di it.ipernova.escodocs.FinderSyncExt> \
+    MAS_VERSION=4.0.0 MAS_BUILD=5 admin/osx/build-mas-pkg.sh "$APP" ~/craft/binaries/mas/ESCO_Docs-4.0.0-5-mas.pkg
+
+# caricamento su App Store Connect (il numero di build deve crescere a ogni caricamento)
+xcrun altool --upload-app -f ~/craft/binaries/mas/ESCO_Docs-4.0.0-5-mas.pkg -t macos --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
 
 # poi si torna alla build Developer ID
 admin/osx/craft.sh -c --set "appStore=False" escodocs/esco-docs-desktop
@@ -332,7 +338,8 @@ che siano di `it.ipernova.escodocs` e `it.ipernova.escodocs.FinderSyncExt`), fir
 `admin/osx/mas/findersync.entitlements`, programma) e crea il `.pkg` con `productbuild --component … /Applications
 --sign "3rd Party Mac Developer Installer: Ipernova srl (55MJAAFUNP)"`. Con `ASC_KEY_ID` e `ASC_ISSUER_ID` (chiave API
 di App Store Connect) lo controlla anche con `xcrun altool --validate-app`; altrimenti il controllo lo fa Transporter
-al caricamento. Come per la firma Developer ID, da SSH il portachiavi va prima sbloccato.
+al caricamento. I certificati si leggono dal portachiavi dedicato `escodocs-firma.keychain-db`, se c'è (altrimenti
+da quello di login, oppure da `KEYCHAIN`); come per la firma Developer ID, da SSH il portachiavi va prima sbloccato.
 
 **Licenza.** ESCO Docs è GPL-2.0-or-later (come OpenCloud Desktop). Per lo Store si usa un contratto di licenza
 personalizzato al posto di quello standard di Apple (bozza in inglese e italiano, da far rivedere a un legale:
@@ -340,5 +347,5 @@ personalizzato al posto di quello standard di Apple (bozza in inglese e italiano
 controlli in `admin/sorgenti-gpl.md`; vale già per la versione Windows). Riduce il rischio di conflitto tra GPL e
 condizioni di Apple, non lo elimina.
 
-Il `.pkg` si carica con l'app **Transporter** (Mac App Store) o con `xcrun altool --upload-package`; poi la build
+Il `.pkg` si carica con `xcrun altool --upload-app` (sopra) o con l'app **Transporter** (Mac App Store); poi la build
 compare in App Store Connect → ESCO Docs → TestFlight, dove la si prova prima di mandarla in revisione.

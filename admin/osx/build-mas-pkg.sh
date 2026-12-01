@@ -15,13 +15,15 @@
 # Variabili:
 #   APP_PROFILE        profilo «Mac App Store» di it.ipernova.escodocs (.provisionprofile), obbligatorio per il .pkg
 #   EXT_PROFILE        profilo «Mac App Store» di it.ipernova.escodocs.FinderSyncExt, obbligatorio per il .pkg
-#   SIGN_IDENTITY      predefinita «Apple Distribution: Ipernova srl (55MJAAFUNP)»
+#   SIGN_IDENTITY      predefinita «Apple Distribution: Ipernova srl (55MJAAFUNP)»; meglio l'impronta SHA-1 del certificato
+#                      (security find-identity -v) se nei portachiavi ce n'è più d'uno con lo stesso nome
 #                      (local-test: «Apple Development: MICHELE SILLETTI (BTTSN2X9WS)», oppure «-» per ad hoc)
 #   INSTALLER_IDENTITY predefinita «3rd Party Mac Developer Installer: Ipernova srl (55MJAAFUNP)»
 #   MAS_VERSION        versione mostrata nello Store (tre numeri, es. 4.0.0); predefinita: i primi tre del bundle
 #   MAS_BUILD          numero di build, deve crescere a ogni caricamento; predefinito: il quarto numero del bundle
 #   MIN_MACOS          predefinito 14.4 (le librerie Qt della cache di Craft non partono prima)
-#   KEYCHAIN           predefinito il portachiavi di login
+#   KEYCHAIN           predefinito il portachiavi dedicato alla firma (~/Library/Keychains/escodocs-firma.keychain-db)
+#                      se c'è, altrimenti quello di login
 #   ASC_KEY_ID, ASC_ISSUER_ID  chiave API di App Store Connect (file AuthKey_<id>.p8 in ~/.appstoreconnect/private_keys):
 #                      se ci sono, il .pkg si controlla con «xcrun altool --validate-app»
 set -euo pipefail
@@ -34,7 +36,10 @@ fi
 APP_IN=${1:?percorso di ESCO Docs.app}
 OUT=${2:?percorso del .pkg (o cartella di uscita per local-test)}
 HERE=$(cd "$(dirname "$0")" && pwd)
-KEYCHAIN=${KEYCHAIN:-"$HOME/Library/Keychains/login.keychain-db"}
+if [ -z "${KEYCHAIN:-}" ]; then
+    KEYCHAIN="$HOME/Library/Keychains/escodocs-firma.keychain-db"
+    [ -e "$KEYCHAIN" ] || KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
+fi
 MIN_MACOS=${MIN_MACOS:-14.4}
 TEAM_ID=55MJAAFUNP
 APP_ID=it.ipernova.escodocs
