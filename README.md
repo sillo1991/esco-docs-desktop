@@ -288,7 +288,8 @@ com'erano. Con l'opzione accesa:
   (`MacSandbox/Bookmarks`) e a ogni avvio, prima di caricare le cartelle, lo risolve e apre l'accesso per tutta la
   sessione (`src/gui/macsandbox*`). Se la cartella viene spostata il segnalibro la segue e si rinnova;
 - **avvio al login con `SMAppService`** invece del file in `~/Library/LaunchAgents`; l'utente lo vede in Impostazioni
-  di Sistema → Generali → Elementi login;
+  di Sistema → Generali → Elementi login. Non si attiva da solo al primo account (linee guida dello Store, 2.4.5):
+  lo accende l'utente dalle impostazioni di ESCO Docs;
 - **niente** voce nella barra laterale del Finder (API `LSSharedFileList`, vietata in sandbox: l'utente trascina la
   cartella), niente `pluginkit` (l'estensione del Finder la registra macOS; dopo il primo account il programma chiede
   una volta di attivarla e apre le Impostazioni giuste), niente `/usr/bin/open -R` (si usa `NSWorkspace`), niente

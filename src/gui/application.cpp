@@ -245,6 +245,11 @@ AccountStatePtr Application::addNewAccount(AccountPtr newAccount)
     // Don't auto start when not being 'installed'
     shouldSetAutoStart = shouldSetAutoStart && QCoreApplication::applicationDirPath().startsWith(QLatin1String("/Applications/"));
 #endif
+#ifdef BUILD_FOR_APP_STORE
+    // Mac App Store (linee guida 2.4.5): niente avvio al login senza il consenso dell'utente, che lo attiva da
+    // Impostazioni → Generale («Avvia all'accesso»)
+    shouldSetAutoStart = false;
+#endif
     if (shouldSetAutoStart) {
         Utility::setLaunchOnStartup(Theme::instance()->appName(), Theme::instance()->appNameGUI(), true);
     }
