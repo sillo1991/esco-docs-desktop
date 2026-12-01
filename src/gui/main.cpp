@@ -459,7 +459,17 @@ int main(int argc, char **argv)
         // errors and help/version need to be handled in this instance
         const auto options = parseOptions(app.arguments());
 
+#ifdef BUILD_FOR_APP_STORE
+        // in sandbox il socket sta nel contenitore (~/Library/Containers/<id>/Data/tmp), che è già dell'utente: senza
+        // il nome utente nel nome il percorso resta nei 104 byte di sun_path anche con nomi utente lunghi
+        KDSingleApplication singleApplication(QCoreApplication::applicationName(), KDSingleApplication::Option::None);
+        if (const QString socketPath = QDir::tempPath() + QStringLiteral("/kdsingleapp-") + QCoreApplication::applicationName();
+            !MacSandbox::unixSocketPathFits(socketPath)) {
+            qCWarning(lcMain) << u"Single application socket path too long:" << socketPath;
+        }
+#else
         KDSingleApplication singleApplication;
+#endif
 
         if (!singleApplication.isPrimaryInstance()) {
             // if the application is already running, notify it.

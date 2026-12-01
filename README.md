@@ -293,6 +293,11 @@ com'erano. Con l'opzione accesa:
   cartella), niente `pluginkit` (l'estensione del Finder la registra macOS; dopo il primo account il programma chiede
   una volta di attivarla e apre le Impostazioni giuste), niente `/usr/bin/open -R` (si usa `NSWorkspace`), niente
   `escodocscmd` nel bundle, niente Sparkle;
+- **socket del programma unico** (KDSingleApplication, quello che porta `--quit` o «Apri in SolGest» all'istanza
+  già aperta) nel contenitore e senza il nome utente nel nome: il percorso
+  `~/Library/Containers/it.ipernova.escodocs/Data/tmp/kdsingleapp-ESCODocs` resta nei 104 byte ammessi dai socket
+  Unix anche con nomi utente lunghi (con il nome utente si superavano oltre i 12 caratteri). La porta Mach
+  dell'estensione del Finder (`55MJAAFUNP.it.ipernova.escodocs.socketApi`) non è un percorso e non ha questo limite;
 - **impostazioni e registri** vanno nel contenitore del programma (`~/Library/Containers/it.ipernova.escodocs/`):
   `QStandardPaths` lo fa da solo. Una build Developer ID già installata non viene migrata: è stata distribuita solo
   per prova, quindi chi passa allo Store rifà l'accesso e sceglie la cartella (i file già scaricati si ritrovano
@@ -327,6 +332,12 @@ che siano di `it.ipernova.escodocs` e `it.ipernova.escodocs.FinderSyncExt`), fir
 --sign "3rd Party Mac Developer Installer: Ipernova srl (55MJAAFUNP)"`. Con `ASC_KEY_ID` e `ASC_ISSUER_ID` (chiave API
 di App Store Connect) lo controlla anche con `xcrun altool --validate-app`; altrimenti il controllo lo fa Transporter
 al caricamento. Come per la firma Developer ID, da SSH il portachiavi va prima sbloccato.
+
+**Licenza.** ESCO Docs è GPL-2.0-or-later (come OpenCloud Desktop). Per lo Store si usa un contratto di licenza
+personalizzato al posto di quello standard di Apple (bozza in inglese e italiano, da far rivedere a un legale:
+`admin/osx/mas/eula-app-store.md`) e il sorgente completo di ogni versione distribuita va pubblicato (passi e
+controlli in `admin/sorgenti-gpl.md`; vale già per la versione Windows). Riduce il rischio di conflitto tra GPL e
+condizioni di Apple, non lo elimina.
 
 Il `.pkg` si carica con l'app **Transporter** (Mac App Store) o con `xcrun altool --upload-package`; poi la build
 compare in App Store Connect → ESCO Docs → TestFlight, dove la si prova prima di mandarla in revisione.
