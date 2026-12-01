@@ -31,6 +31,7 @@
 #include "gui/notifications/systemnotification.h"
 #include "gui/notifications/systemnotificationmanager.h"
 #include "gui/solgest/solgestorganizer.h"
+#include "gui/solgest/solgestreport.h"
 #include "gui/systray.h"
 #include "libsync/graphapi/spacesmanager.h"
 #include "libsync/vfs/vfs.h"
@@ -212,6 +213,8 @@ void Application::slotAccountStateAdded(AccountStatePtr accountState) const
 
     // azioni del sito fatte sulle cartelle (gruppi, progetti futuri, cartelle libere, Apri in SolGest)
     new SolgestOrganizer(accountState.data());
+    // stato della sincronizzazione mostrato nel sito (pagina Documenti e profilo)
+    new SolgestSyncReporter(accountState.data());
 }
 
 void Application::slotCleanup()

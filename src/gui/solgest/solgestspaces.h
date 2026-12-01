@@ -10,6 +10,7 @@
 #include <QString>
 #include <QUrl>
 
+#include <functional>
 #include <optional>
 
 namespace OCC::Solgest {
@@ -138,5 +139,62 @@ OPENCLOUD_GUI_EXPORT bool isIgnoredEntry(const QString &name);
  * altrimenti la cartella nella pagina Documenti ( relativePath dentro lo spazio, «/» per la radice).
  */
 OPENCLOUD_GUI_EXPORT QUrl siteUrl(const QUrl &serverUrl, const SpaceEntry &entry, const QString &relativePath);
+
+
+/** Che cosa fare della cartella di uno spazio già collegata. */
+enum class SpaceFate {
+    Keep,
+    /** Spazio eliminato in SolGest (nel cestino di OpenCloud) o non più visibile: si scollega e si toglie dal PC. */
+    Gone,
+};
+
+/** Come OpenCloud vede lo spazio di una cartella collegata, nell'ultima lettura di /me/drives. */
+struct OpenCloudSpaceState
+{
+    /** L'ultima lettura degli spazi è riuscita (senza, non si decide niente). */
+    bool listValid = false;
+    bool listed = false;
+    /** root.deleted.state == "trashed": spazio disattivato, nel cestino degli spazi. */
+    bool trashed = false;
+};
+
+/**
+ * Destino della cartella collegata allo spazio  spaceId (cartella  folderName).
+ *
+ * Gone se OpenCloud lo dà nel cestino, se OpenCloud non lo elenca più (lettura riuscita) e SolGest nemmeno,
+ * oppure se è la cartella di un progetto («ESC-…») che SolGest ( info, risposta riuscita) non elenca più.
+ * Le altre cartelle senza risposta di SolGest restano: condivisioni e spazi creati a mano non sono in SolGest.
+ */
+OPENCLOUD_GUI_EXPORT SpaceFate spaceFate(
+    const QString &spaceId, const QString &folderName, const OpenCloudSpaceState &openCloud, const std::optional<SpacesInfo> &info);
+
+/** Quello che il registro locale sa di un file, per capire se sul PC è cambiato. */
+struct JournalEntry
+{
+    bool isDirectory = false;
+    /** File su richiesta non scaricato: sul PC non c'è contenuto, quindi niente da perdere. */
+    bool isVirtual = false;
+    qint64 size = 0;
+    qint64 modtime = 0;
+};
+
+using JournalLookup = std::function<std::optional<JournalEntry>(const QString &relativePath)>;
+
+/**
+ * File della cartella  folderPath che hanno modifiche non sincronizzate: assenti dal registro locale, o con
+ * dimensione o data diverse da quelle registrate. Percorsi relativi con «/», in ordine. I file di servizio del
+ * client (registro, log, Desktop.ini) e i temporanei di Office non contano. Legge solo dati dei file, mai il
+ * contenuto: i file su richiesta non si scaricano.
+ */
+OPENCLOUD_GUI_EXPORT QStringList localChanges(const QString &folderPath, const JournalLookup &lookup);
+
+/** Cartella fuori dalla radice in cui finiscono i file non sincronizzati di uno spazio eliminato. */
+OPENCLOUD_GUI_EXPORT QString unsyncedArea(const QString &syncRoot);
+
+/**
+ * Sposta i file  relativePaths da  folderPath in  targetDir, con le loro sottocartelle. Non sovrascrive mai: un
+ * nome già preso diventa «nome (2).ext». Restituisce i file non spostati (vuoto = tutto spostato).
+ */
+OPENCLOUD_GUI_EXPORT QStringList moveFilesTo(const QString &folderPath, const QStringList &relativePaths, const QString &targetDir);
 
 } // namespace OCC::Solgest

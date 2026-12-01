@@ -49,6 +49,9 @@ constexpr qint64 refreshIntervalMs = 55 * 1000;
 // dopo la creazione la cartella aspetta il suo spazio (creato dal giro di allineamento di SolGest, di solito
 // pochi secondi); oltre questo tempo torna a essere una cartella qualunque
 constexpr qint64 awaitSpaceMs = 10 * 60 * 1000;
+// uno spazio sparito si toglie dal PC solo se lo è ancora a una lettura successiva, almeno così dopo: una
+// risposta strana o un passaggio a metà (spazio rinominato, membri riallineati) non cancella niente
+constexpr qint64 goneConfirmMs = 50 * 1000;
 
 QList<SolgestOrganizer *> &registry()
 {
@@ -269,6 +272,7 @@ void SolgestOrganizer::reconcile()
     }
     ensureGroupFolders();
     if (_apiState != ApiState::Unknown) {
+        removeGoneSpaces();
         addMissingSpaces();
         moveMisplacedFolders();
     }
@@ -312,6 +316,105 @@ void SolgestOrganizer::addMissingSpaces()
             continue;
         }
         addSpace(space, FolderMan::findGoodPathForNewSyncFolder(parent, space->displayName(), FolderMan::NewFolderType::SpacesFolder, uuid));
+    }
+}
+
+void SolgestOrganizer::removeGoneSpaces()
+{
+    auto *spaces = _accountState->account()->spacesManager();
+    const QString root = syncRoot();
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    OpenCloudSpaceState listState;
+    // un elenco vuoto è più probabilmente una risposta sbagliata che «nessuno spazio»: non si toglie niente
+    listState.listValid = spaces->lastRefreshSucceeded() && !spaces->spaces().isEmpty();
+    QSet<QString> gone;
+    QList<Folder *> confirmed;
+    for (auto *f : accountFolders()) {
+        const QString path = f->cleanPath();
+        // cartelle scelte a mano fuori dai tre gruppi: le gestisce l'utente
+        if (_busy.contains(path) || !groupOfParent(root, parentOf(path))) {
+            continue;
+        }
+        auto state = listState;
+        if (const auto *space = spaces->space(f->spaceId())) {
+            state.listed = true;
+            state.trashed = space->disabled();
+        }
+        if (spaceFate(f->spaceId(), nameOf(path), state, _info) != SpaceFate::Gone) {
+            continue;
+        }
+        gone.insert(f->spaceId());
+        const auto since = _goneSince.constFind(f->spaceId());
+        if (since == _goneSince.cend()) {
+            qCInfo(lcSolgest) << u"Spazio eliminato o non più visibile, si conferma alla prossima lettura:" << f->spaceId() << path;
+            _goneSince.insert(f->spaceId(), now);
+        } else if (now - since.value() >= goneConfirmMs) {
+            confirmed.append(f);
+        }
+    }
+    for (auto it = _goneSince.begin(); it != _goneSince.end();) {
+        it = gone.contains(it.key()) ? std::next(it) : _goneSince.erase(it);
+    }
+    for (auto *f : std::as_const(confirmed)) {
+        removeGoneSpace(f);
+    }
+}
+
+void SolgestOrganizer::removeGoneSpace(Folder *folder)
+{
+    const QString path = folder->cleanPath();
+    const QString name = nameOf(path);
+    const QString root = syncRoot();
+    _goneSince.remove(folder->spaceId());
+
+    // prima di scollegare: il registro locale dice quali file sono cambiati qui e non sono sul server
+    QStringList changes;
+    if (QFileInfo(path).isDir()) {
+        auto *journal = folder->journalDb();
+        changes = localChanges(path, [journal](const QString &relative) -> std::optional<JournalEntry> {
+            const auto record = journal->getFileRecord(relative);
+            if (!record.isValid()) {
+                return std::nullopt;
+            }
+            return JournalEntry{record.isDirectory(), record.isVirtualFile(), record.size(), static_cast<qint64>(record.modtime())};
+        });
+    }
+    qCInfo(lcSolgest) << u"Tolgo la cartella dello spazio eliminato" << folder->spaceId() << path << u"file non sincronizzati:" << changes.size();
+    FolderMan::instance()->removeFolder(folder);
+
+    const QString title = tr("«%1» non c'è più in SolGest").arg(name);
+    if (!QFileInfo(path).isDir()) {
+        notify(title, tr("Il progetto o la cartella è stato eliminato, oppure non hai più accesso. ESCO Docs ha smesso di sincronizzarlo."));
+        return;
+    }
+    QString saved;
+    if (!changes.isEmpty()) {
+        const QString area = unsyncedArea(root) + '/'_L1 + name;
+        const QStringList failed = moveFilesTo(path, changes, area);
+        if (!failed.isEmpty()) {
+            _leftovers.insert(path);
+            block(path,
+                tr("Eliminata in SolGest, ma %n file modificati qui non si sono potuti mettere al sicuro (forse sono aperti). La cartella resta sul PC: "
+                   "sposta quei file e poi eliminala.",
+                    "", failed.size()));
+            return;
+        }
+        saved = area;
+    }
+    // qui restano solo copie di file che sono nel cestino del server: si possono togliere
+    const bool insideGroup = groupOfParent(root, parentOf(path)).has_value() && !groupOfParent(root, path).has_value();
+    if (!insideGroup || !QDir(path).removeRecursively()) {
+        _leftovers.insert(path);
+        block(path, tr("Eliminata in SolGest, ma non si è potuta togliere del tutto dal PC (forse un file è aperto). Chiudi i file ed eliminala."));
+        return;
+    }
+    if (saved.isEmpty()) {
+        notify(title, tr("Il progetto o la cartella è stato eliminato, oppure non hai più accesso. La cartella è stata tolta dal PC."));
+    } else {
+        notify(title,
+            tr("La cartella è stata tolta dal PC. I file che avevi modificato qui e non erano ancora sincronizzati sono in «%1».")
+                .arg(QDir::toNativeSeparators(saved)),
+            saved, NotifyAction::ShowOnly);
     }
 }
 
@@ -485,6 +588,11 @@ void SolgestOrganizer::handleNewItems()
             _blocked.remove(path);
         }
     }
+    for (const auto &path : QSet<QString>(_leftovers)) {
+        if (!QFileInfo::exists(path)) {
+            _leftovers.remove(path);
+        }
+    }
     for (const auto &path : QSet<QString>(_waitingForName)) {
         if (!QFileInfo::exists(path)) {
             _waitingForName.remove(path);
@@ -522,7 +630,7 @@ void SolgestOrganizer::handleNewItems()
             const QString path = QDir::cleanPath(entry.absoluteFilePath());
             const QString name = entry.fileName();
             if (isIgnoredEntry(name) || (g == Group::Root && groupNames.contains(name, Utility::fsCaseSensitivity())) || folderAtPath(path)
-                || _busy.contains(path) || _awaitingSpace.contains(path) || _renameLater.contains(path)) {
+                || _busy.contains(path) || _leftovers.contains(path) || _awaitingSpace.contains(path) || _renameLater.contains(path)) {
                 continue;
             }
             // sync root che manca alla scansione precedente e ricompare spostata: se ne occupa handleMissingRoots
@@ -792,13 +900,13 @@ void SolgestOrganizer::moveBlockedElsewhere(const QString &path)
     showInFileManager(dest);
 }
 
-void SolgestOrganizer::notify(const QString &title, const QString &text, const QString &pathForAction)
+void SolgestOrganizer::notify(const QString &title, const QString &text, const QString &pathForAction, NotifyAction action)
 {
     SystemNotificationRequest request(title, text, Theme::instance()->applicationIcon());
     const QString moveLabel = tr("Sposta…");
     const QString showLabel = tr("Mostra");
     if (!pathForAction.isEmpty()) {
-        request.setButtons({moveLabel, showLabel});
+        request.setButtons(action == NotifyAction::ShowOnly ? QStringList{showLabel} : QStringList{moveLabel, showLabel});
     }
     if (auto *n = ocApp()->systemNotificationManager()->notify(std::move(request)); n && !pathForAction.isEmpty()) {
         connect(n, &SystemNotification::buttonClicked, this, [this, pathForAction, moveLabel](const QString &button) {
