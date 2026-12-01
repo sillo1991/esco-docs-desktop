@@ -4,12 +4,12 @@ Bozza operativa, non è un parere legale.
 
 ## Situazione di oggi (verificata l'1/12/2026)
 
-- Il repository `C:\dev\esco-docs-desktop` (ramo `esco-docs`, remoto `github.com/sillo1991/esco-docs`) è
-  **privato** (`gh repo view`: `PRIVATE`).
+- Il sorgente è pubblico dall'1/12/2026 su https://github.com/sillo1991/esco-docs-desktop (ramo `esco-docs`, storia con l'email
+  m.silletti@ipernovasrl.com). Il ramo `esco-docs-mas` (versione per il Mac App Store) va pubblicato lì prima di
+  mandare la prima build in revisione, con il tag della versione caricata.
 - La versione Windows (4.0.0.x) è già distribuita (Microsoft Store e `https://esco.ipernova.uk/download/`).
-  La GPLv2 §3 vale già per quella: chi riceve l'eseguibile deve ricevere anche il sorgente completo, oppure
-  un'offerta scritta valida 3 anni. Se oggi l'installer non porta né il sorgente né un'offerta scritta, la
-  distribuzione Windows è già non conforme: va sistemata subito, indipendentemente dal Mac App Store.
+  La GPLv2 §3 vale già per quella: con il repository pubblico resta da mettere, accanto a ogni download e nella
+  finestra Informazioni, il link al tag esatto della versione (vedi sotto).
 - Nel codice: 349 file GPL-2.0-or-later (282 con l'avviso testuale, 67 con SPDX), 40 LGPL-2.1-or-later,
   2 MIT (QProgressIndicator), 57 senza intestazione (quasi tutti test). I file nuovi di ESCO
   (`src/gui/solgest/…`, `test/testsolgest.cpp`) sono `GPL-2.0-or-later` con
@@ -59,7 +59,7 @@ riguarda i prodotti di consumo con firma obbligatoria, non un'app per Mac).
 ## Due strade
 
 **A. Specchio pubblico del repository (consigliata)**
-- Repository pubblico separato (es. `github.com/<organizzazione>/esco-docs-desktop`) con solo i rami
+- Repository pubblico separato (fatto: `github.com/sillo1991/esco-docs-desktop`) con solo i rami
   `esco-docs` (e `esco-docs-mas` se usato) e i tag dei rilasci; i rami interni o di prova non servono.
   Si può creare con `git push <pubblico> esco-docs:esco-docs --tags` dopo il controllo dei segreti.
 - Per ogni rilascio, in GitHub Releases, allegare anche l'archivio `git archive` del tag (il §3 a) chiede il
@@ -119,4 +119,5 @@ e taggarle a ritroso.
 
 - Ogni nuova versione: tag, push sullo specchio pubblico, archivio sorgente nel rilascio, link nella pagina
   download, aggiornamento di `RELEASE-SOURCES.txt`, poi pubblicazione dei binari (Store compresi).
-- Il link `https://<SOURCE_URL>` dell'EULA del Mac App Store deve puntare a questo specchio.
+- Il link dell'EULA del Mac App Store (https://github.com/sillo1991/esco-docs-desktop) punta a questo repository: se cambia indirizzo, va
+  cambiato anche il contratto in App Store Connect.

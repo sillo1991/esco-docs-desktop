@@ -7,7 +7,7 @@ Come usarla:
   tutti i paesi o le aree selezionati". Il campo accetta solo testo semplice: incollare la versione inglese e,
   sotto, quella italiana nello stesso campo (Apple chiede di mettere le traduzioni nello stesso campo).
 - Togliere i titoli in markdown (`#`, `**`) prima di incollare.
-- Sostituire i segnaposto: <INDIRIZZO SEDE LEGALE>, <P.IVA>, <TELEFONO>, <EMAIL SUPPORTO>, https://<SOURCE_URL>.
+- Sostituire i segnaposto: <INDIRIZZO SEDE LEGALE>, <P.IVA>, <TELEFONO>, <EMAIL SUPPORTO>.
 - La clausola 3 riprende i "Minimum Terms" di Apple (Apple Developer Program License Agreement, Schedule 1,
   Exhibit B, per le app gratuite). Il punto 2 dei Minimum Terms (licenza "non-transferable" sui soli prodotti
   Apple) è proprio quello in tensione con la GPL: la bozza lo limita alla copia consegnata dall'App Store e al
@@ -32,11 +32,11 @@ parts are licensed under the GNU Lesser General Public License version 2.1 or la
 components under their own licences (among others: Qt under the GNU LGPL version 3; OpenSSL and the Libre Graph
 API client under the Apache License 2.0; QtKeychain under a BSD licence; KDSingleApplication and
 QProgressIndicator under the MIT licence; SQLite in the public domain). The full licence texts are included
-with the Application and at https://<SOURCE_URL>.
+with the Application and at https://github.com/sillo1991/esco-docs-desktop.
 
 1.2 You may run, study, copy, modify and redistribute the Application, in source or binary form, under the
 terms of the GPL. The complete corresponding source code of each released version of the Application is
-available free of charge at https://<SOURCE_URL>, identified by the version number shown in the Application.
+available free of charge at https://github.com/sillo1991/esco-docs-desktop, identified by the version number shown in the Application.
 
 1.3 Precedence. This EULA replaces Apple's Licensed Application End User License Agreement (the "Standard
 EULA") for the Application. If any term of this EULA, of the Apple Media Services Terms and Conditions
@@ -150,11 +150,11 @@ Foundation (la "GPL"). Alcune parti sono distribuite con la GNU Lesser General P
 successiva e alcuni componenti di terzi con le proprie licenze (tra gli altri: Qt con la GNU LGPL versione 3;
 OpenSSL e il client Libre Graph API con la Apache License 2.0; QtKeychain con una licenza BSD;
 KDSingleApplication e QProgressIndicator con la licenza MIT; SQLite di pubblico dominio). I testi completi delle
-licenze sono inclusi nell'Applicazione e disponibili su https://<SOURCE_URL>.
+licenze sono inclusi nell'Applicazione e disponibili su https://github.com/sillo1991/esco-docs-desktop.
 
 1.2 L'utente può eseguire, studiare, copiare, modificare e ridistribuire l'Applicazione, in forma sorgente o
 eseguibile, alle condizioni della GPL. Il codice sorgente completo e corrispondente di ogni versione rilasciata
-è disponibile gratuitamente su https://<SOURCE_URL>, identificato dal numero di versione mostrato
+è disponibile gratuitamente su https://github.com/sillo1991/esco-docs-desktop, identificato dal numero di versione mostrato
 nell'Applicazione.
 
 1.3 Prevalenza. Per l'Applicazione questo contratto sostituisce il "Licensed Application End User License
