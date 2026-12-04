@@ -60,7 +60,8 @@ void SpacesManager::refresh()
     drivesJob->setTimeout(refreshTimeoutC);
     connect(drivesJob, &Drives::finishedSignal, this, [drivesJob, this] {
         drivesJob->deleteLater();
-        if (drivesJob->httpStatusCode() == 200) {
+        _lastRefreshOk = drivesJob->httpStatusCode() == 200 && drivesJob->parseError().error == QJsonParseError::NoError;
+        if (_lastRefreshOk) {
             auto oldKeys = _spacesMap.keys();
             for (const auto &dr : drivesJob->drives()) {
                 auto *space = this->space(dr.getId());

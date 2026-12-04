@@ -4,9 +4,12 @@
 #include "gui/solgest/solgestspaces.h"
 
 #include "libsync/common/utility.h"
+#include "libsync/filesystem.h"
 #include "libsync/theme.h"
 
+#include <QCoreApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QRegularExpression>
@@ -236,6 +239,86 @@ QUrl siteUrl(const QUrl &serverUrl, const SpaceEntry &entry, const QString &rela
     }
     url.setQuery(query);
     return url;
+}
+
+
+SpaceFate spaceFate(const QString &spaceId, const QString &folderName, const OpenCloudSpaceState &openCloud, const std::optional<SpacesInfo> &info)
+{
+    if (openCloud.listed && openCloud.trashed) {
+        return SpaceFate::Gone;
+    }
+    const bool knownToSolgest = info.has_value() && info->entry(spaceId);
+    if (openCloud.listValid && !openCloud.listed && !knownToSolgest) {
+        return SpaceFate::Gone;
+    }
+    // un progetto attivo in OpenCloud ma non più in SolGest (eliminato, o l'utente non lo vede più)
+    if (openCloud.listed && info.has_value() && !knownToSolgest && looksLikeProjectCode(folderName)) {
+        return SpaceFate::Gone;
+    }
+    return SpaceFate::Keep;
+}
+
+namespace {
+    // file scritti dal client stesso nella cartella: non sono dati dell'utente
+    bool isClientFile(const QString &name)
+    {
+        return name.startsWith(".sync_"_L1) || name.startsWith("._sync_"_L1) || name.compare(".OpenCloudSync.log"_L1, Qt::CaseInsensitive) == 0
+            || name.compare("desktop.ini"_L1, Qt::CaseInsensitive) == 0 || name.compare("thumbs.db"_L1, Qt::CaseInsensitive) == 0 || name.startsWith("~$"_L1);
+    }
+}
+
+QStringList localChanges(const QString &folderPath, const JournalLookup &lookup)
+{
+    const QDir base(folderPath);
+    QStringList out;
+    QDirIterator it(folderPath, QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        it.next();
+        const QFileInfo info = it.fileInfo();
+        if (isClientFile(info.fileName())) {
+            continue;
+        }
+        const QString relative = base.relativeFilePath(info.absoluteFilePath());
+        const auto entry = lookup(relative);
+        if (!entry || entry->isDirectory) {
+            out.append(relative);
+            continue;
+        }
+        if (entry->isVirtual) {
+            continue;
+        }
+        const qint64 modtime = static_cast<qint64>(FileSystem::getModTime(info.absoluteFilePath()));
+        if (entry->size != info.size() || entry->modtime != modtime) {
+            out.append(relative);
+        }
+    }
+    out.sort();
+    return out;
+}
+
+QString unsyncedArea(const QString &syncRoot)
+{
+    const QFileInfo root(QDir::cleanPath(syncRoot));
+    return QDir::cleanPath(root.absolutePath() + '/'_L1 + QCoreApplication::translate("Solgest", "%1 - Elementi non sincronizzati").arg(root.fileName()));
+}
+
+QStringList moveFilesTo(const QString &folderPath, const QStringList &relativePaths, const QString &targetDir)
+{
+    QStringList failed;
+    for (const auto &relative : relativePaths) {
+        const QString from = QDir::cleanPath(folderPath + '/'_L1 + relative);
+        const QFileInfo wanted(QDir::cleanPath(targetDir + '/'_L1 + relative));
+        QString to = wanted.absoluteFilePath();
+        for (int i = 2; QFileInfo::exists(to); ++i) {
+            const QString suffix = wanted.suffix();
+            const QString stem = suffix.isEmpty() ? wanted.fileName() : wanted.completeBaseName();
+            to = wanted.absolutePath() + '/'_L1 + u"%1 (%2)"_s.arg(stem).arg(i) + (suffix.isEmpty() ? QString() : '.'_L1 + suffix);
+        }
+        if (!QDir().mkpath(wanted.absolutePath()) || !QFile::rename(from, to)) {
+            failed.append(relative);
+        }
+    }
+    return failed;
 }
 
 } // namespace OCC::Solgest

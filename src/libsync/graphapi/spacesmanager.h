@@ -51,6 +51,12 @@ namespace GraphApi {
         /** Rilegge subito gli spazi (ESCO Docs: dopo aver creato una cartella in SolGest). */
         void refresh();
 
+        /**
+         * ESCO Docs: vero se l'ultima lettura di /me/drives è riuscita. Solo allora uno spazio che manca
+         * dall'elenco è davvero sparito (e non una lettura fallita o non ancora fatta).
+         */
+        bool lastRefreshSucceeded() const { return _lastRefreshOk; }
+
     Q_SIGNALS:
         void spaceChanged(Space *space) const;
         void updated();
@@ -61,6 +67,7 @@ namespace GraphApi {
         QTimer *_refreshTimer;
         QMap<QString, Space *> _spacesMap;
         bool _ready = false;
+        bool _lastRefreshOk = false;
     };
 
 }

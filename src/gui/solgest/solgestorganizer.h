@@ -41,6 +41,9 @@ namespace GraphApi {
  *   notifica, elenco nel menu dell'icona e azione per spostarlo. I file dell'utente non si toccano mai.
  * - Le cartelle degli spazi non si rinominano né si spostano: se succede si rimettono a posto con un
  *   messaggio; su Windows il gestore di copia (solgest/copyhook) lo impedisce prima, in Esplora file.
+ * - Uno spazio eliminato in SolGest (nel cestino di OpenCloud) o non più visibile si scollega e la cartella si
+ *   toglie dal PC; i file modificati qui e non sincronizzati vanno prima in «… - Elementi non sincronizzati»,
+ *   fuori dalla radice. Se non si possono spostare la cartella resta, tra le non sincronizzate.
  * - «Apri in SolGest» apre la pagina dell'impianto o la cartella nella pagina Documenti del sito.
  *
  * Le chiamate all'API di SolGest usano il token OpenID Connect dell'account (destinatario «solgest»,
@@ -85,6 +88,8 @@ private:
 
     void ensureGroupFolders();
     void addMissingSpaces();
+    void removeGoneSpaces();
+    void removeGoneSpace(Folder *folder);
     void addSpace(const GraphApi::Space *space, const QString &localPath);
     void moveMisplacedFolders();
     void updateWatcher();
@@ -101,7 +106,8 @@ private:
     void block(const QString &path, const QString &reason);
     void unblock(const QString &path);
     void moveBlockedElsewhere(const QString &path);
-    void notify(const QString &title, const QString &text, const QString &pathForAction = {});
+    enum class NotifyAction { MoveOrShow, ShowOnly };
+    void notify(const QString &title, const QString &text, const QString &pathForAction = {}, NotifyAction action = NotifyAction::MoveOrShow);
     void writeShellRegistration();
 
     QPointer<AccountState> _accountState;
@@ -124,6 +130,10 @@ private:
     QHash<QString, QString> _renameLater;
     /** Cartelle degli spazi sparite alla scansione precedente: si decide alla prossima. */
     QSet<QString> _missingOnce;
+    /** Spazi eliminati o non più visibili, con l'ora in cui lo si è visto la prima volta: si toglie alla conferma. */
+    QHash<QString, qint64> _goneSince;
+    /** Cartelle di spazi eliminati rimaste sul PC con file da salvare: la scansione non le tratta come nuove. */
+    QSet<QString> _leftovers;
 };
 
 } // namespace OCC

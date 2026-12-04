@@ -7,13 +7,16 @@
 #include "account.h"
 #include "accountstate.h"
 #include "folderman.h"
+#include "gui/solgest/solgestreport.h"
 #include "gui/solgest/solgestspaces.h"
+#include "libsync/filesystem.h"
 #include "testutils/testutils.h"
 #include "theme.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QtTest>
 
 using namespace OCC;
@@ -42,6 +45,56 @@ bool writeFile(const QString &path)
     QFile f(path);
     return f.open(QIODevice::WriteOnly) && f.write("ESCO") == 4;
 }
+
+OpenCloudSpaceState listedSpace(bool trashed)
+{
+    return OpenCloudSpaceState{true, true, trashed};
+}
+
+OpenCloudSpaceState missingSpace(bool listValid)
+{
+    return OpenCloudSpaceState{listValid, false, false};
+}
+
+// registro locale finto: i file elencati sono «sincronizzati» con la dimensione e la data che hanno ora
+JournalLookup journalOf(const QString &root, const QStringList &synced, const QStringList &virtualFiles = {})
+{
+    QHash<QString, JournalEntry> entries;
+    for (const auto &relative : synced) {
+        const QString path = root + '/'_L1 + relative;
+        entries.insert(relative, JournalEntry{false, false, QFileInfo(path).size(), static_cast<qint64>(FileSystem::getModTime(path))});
+    }
+    for (const auto &relative : virtualFiles) {
+        entries.insert(relative, JournalEntry{false, true, 999, 1});
+    }
+    return [entries](const QString &relative) -> std::optional<JournalEntry> {
+        const auto it = entries.constFind(relative);
+        return it == entries.cend() ? std::nullopt : std::optional<JournalEntry>(it.value());
+    };
+}
+
+QString makeTree(const QTemporaryDir &dir)
+{
+    const QString root = QDir(dir.path()).canonicalPath();
+    QDir().mkpath(root + u"/Foto"_s);
+    writeFile(root + u"/offerta.pdf"_s);
+    writeFile(root + u"/Foto/tetto.jpg"_s);
+    writeFile(root + u"/.sync_journal.db"_s);
+    writeFile(root + u"/Desktop.ini"_s);
+    return root;
+}
+
+FolderReport folderReport(const QString &space, SyncResult::Status status, int errors = 0, qint64 pending = 0)
+{
+    FolderReport r;
+    r.spaceId = space;
+    r.status = status;
+    r.errors = errors;
+    r.pending = pending;
+    return r;
+}
+
+const DeviceInfo sampleDevice{u"6f1c1d0e-8a7b-4c2d-9e3f-1a2b3c4d5e6f"_s, u"UFFICIO-PC"_s, u"4.0.0.6"_s, u"Windows 11"_s};
 }
 
 class TestSolgest : public QObject
@@ -258,6 +311,227 @@ private Q_SLOTS:
         const auto *e = info.entry(u"s-amm"_s);
         QCOMPARE(
             siteUrl(QUrl(u"https://solgest.example.it"_s), *e, u"/"_s).toString(QUrl::FullyEncoded), u"https://solgest.example.it/documenti?spazio=s-amm"_s);
+    }
+
+    // --- Spazi eliminati -----------------------------------------------------------------------------------
+
+    void testTrashedSpaceIsGone() { QCOMPARE(spaceFate(u"s-nola"_s, u"ESC-0014-Nola"_s, listedSpace(true), sampleInfo(true, false)), SpaceFate::Gone); }
+
+    void testSpaceNoLongerListedAnywhereIsGone()
+    {
+        QCOMPARE(spaceFate(u"s-old"_s, u"ESC-0015-Stefano"_s, missingSpace(true), sampleInfo(true, false)), SpaceFate::Gone);
+    }
+
+    void testSpaceMissingAfterAFailedReadIsKept()
+    {
+        QCOMPARE(spaceFate(u"s-old"_s, u"ESC-0015-Stefano"_s, missingSpace(false), sampleInfo(true, false)), SpaceFate::Keep);
+    }
+
+    void testSpaceMissingInOpenCloudButListedBySolgestIsKept()
+    {
+        QCOMPARE(spaceFate(u"s-nola"_s, u"ESC-0014-Nola"_s, missingSpace(true), sampleInfo(true, false)), SpaceFate::Keep);
+    }
+
+    void testActiveProjectListedBySolgestIsKept()
+    {
+        QCOMPARE(spaceFate(u"s-arpaia"_s, u"ESC-0006-Arpaia Energia 2017"_s, listedSpace(false), sampleInfo(true, false)), SpaceFate::Keep);
+    }
+
+    void testActiveProjectNoLongerInSolgestIsGone()
+    {
+        QCOMPARE(spaceFate(u"s-old"_s, u"ESC-0015-Stefano"_s, listedSpace(false), sampleInfo(true, false)), SpaceFate::Gone);
+    }
+
+    void testActiveProjectWithoutSolgestAnswerIsKept()
+    {
+        QCOMPARE(spaceFate(u"s-old"_s, u"ESC-0015-Stefano"_s, listedSpace(false), std::nullopt), SpaceFate::Keep);
+    }
+
+    void testSharesNotInSolgestAreKept()
+    {
+        QCOMPARE(
+            spaceFate(u"a0ca6a90-a365-4782-871e-d44447bbc668$a0ca6a90"_s, u"Condivisioni"_s, listedSpace(false), sampleInfo(true, false)), SpaceFate::Keep);
+    }
+
+    void testUnchangedFilesAreNotLocalChanges()
+    {
+        QTemporaryDir dir;
+        const QString root = makeTree(dir);
+        QVERIFY(localChanges(root, journalOf(root, {u"offerta.pdf"_s, u"Foto/tetto.jpg"_s})).isEmpty());
+    }
+
+    void testFileUnknownToTheJournalIsALocalChange()
+    {
+        QTemporaryDir dir;
+        const QString root = makeTree(dir);
+        QCOMPARE(localChanges(root, journalOf(root, {u"offerta.pdf"_s})), QStringList{u"Foto/tetto.jpg"_s});
+    }
+
+    void testFileWithAnotherSizeIsALocalChange()
+    {
+        QTemporaryDir dir;
+        const QString root = makeTree(dir);
+        const auto journal = journalOf(root, {u"offerta.pdf"_s, u"Foto/tetto.jpg"_s});
+        QFile f(root + u"/offerta.pdf"_s);
+        QVERIFY(f.open(QIODevice::Append) && f.write("modificato") > 0);
+        f.close();
+        QCOMPARE(localChanges(root, journal), QStringList{u"offerta.pdf"_s});
+    }
+
+    void testOnDemandFileIsNotALocalChange()
+    {
+        QTemporaryDir dir;
+        const QString root = makeTree(dir);
+        QVERIFY(localChanges(root, journalOf(root, {u"offerta.pdf"_s}, {u"Foto/tetto.jpg"_s})).isEmpty());
+    }
+
+    void testUnsyncedAreaIsNextToTheSyncRoot()
+    {
+        QCOMPARE(unsyncedArea(u"C:/Users/esco/ESCO Docs"_s), u"C:/Users/esco/ESCO Docs - Elementi non sincronizzati"_s);
+    }
+
+    void testMovedFilesKeepTheirSubfolder()
+    {
+        QTemporaryDir dir;
+        const QString root = makeTree(dir);
+        const QString target = QDir(dir.path()).canonicalPath() + u"/salvati"_s;
+        QVERIFY(moveFilesTo(root, {u"Foto/tetto.jpg"_s}, target).isEmpty());
+        QVERIFY(QFileInfo::exists(target + u"/Foto/tetto.jpg"_s));
+    }
+
+    void testMoveNeverOverwrites()
+    {
+        QTemporaryDir dir;
+        const QString root = makeTree(dir);
+        const QString target = QDir(dir.path()).canonicalPath() + u"/salvati"_s;
+        QVERIFY(QDir().mkpath(target));
+        QVERIFY(writeFile(target + u"/offerta.pdf"_s));
+        QVERIFY(moveFilesTo(root, {u"offerta.pdf"_s}, target).isEmpty());
+        QVERIFY(QFileInfo::exists(target + u"/offerta (2).pdf"_s));
+    }
+
+    void testMissingFileIsReportedAsNotMoved()
+    {
+        QTemporaryDir dir;
+        const QString root = makeTree(dir);
+        QCOMPARE(moveFilesTo(root, {u"sparito.pdf"_s}, root + u"/salvati"_s), QStringList{u"sparito.pdf"_s});
+    }
+
+    // --- Rapporto di sincronizzazione ------------------------------------------------------------------------
+
+    void testDisconnectedIsOffline() { QCOMPARE(overallState(false, {folderReport(u"a"_s, SyncResult::Success)}), OverallState::Offline); }
+
+    void testErrorItemsMeanErrors()
+    {
+        QCOMPARE(overallState(true, {folderReport(u"a"_s, SyncResult::Problem, 2), folderReport(u"b"_s, SyncResult::SyncRunning)}), OverallState::Errors);
+    }
+
+    void testFolderErrorMeansErrors() { QCOMPARE(overallState(true, {folderReport(u"a"_s, SyncResult::Error)}), OverallState::Errors); }
+
+    void testRunningSyncMeansSyncing()
+    {
+        QCOMPARE(overallState(true, {folderReport(u"a"_s, SyncResult::Success), folderReport(u"b"_s, SyncResult::SyncRunning, 0, 4)}), OverallState::Syncing);
+    }
+
+    void testAllPausedMeansPaused()
+    {
+        auto f = folderReport(u"a"_s, SyncResult::Paused);
+        f.paused = true;
+        QCOMPARE(overallState(true, {f}), OverallState::Paused);
+    }
+
+    void testSuccessMeansUpToDate() { QCOMPARE(overallState(true, {folderReport(u"a"_s, SyncResult::Success)}), OverallState::UpToDate); }
+
+    void testReportListsOnlySpacesWithSomethingToSay()
+    {
+        const auto report =
+            buildReport(sampleDevice, true, {folderReport(u"ok"_s, SyncResult::Success), folderReport(u"run"_s, SyncResult::SyncRunning, 0, 3)});
+        const QJsonArray expected{QJsonObject{{u"space"_s, u"run"_s}, {u"pending"_s, 3}}};
+        QCOMPARE(report.value("spaces"_L1).toArray(), expected);
+    }
+
+    void testReportTotalsPendingAndErrors()
+    {
+        const auto report = buildReport(sampleDevice, true,
+            {folderReport(u"a"_s, SyncResult::Problem, 2), folderReport(u"b"_s, SyncResult::Error), folderReport(u"c"_s, SyncResult::SyncRunning, 0, 5)});
+        QCOMPARE(QList<qint64>({report.value("pending"_L1).toInteger(), report.value("errors"_L1).toInteger()}), QList<qint64>({5, 3}));
+    }
+
+    void testReportKeepsAtMostThreeErrorNamesPerSpace()
+    {
+        auto f = folderReport(u"a"_s, SyncResult::Problem, 5);
+        f.errorFiles = {u"1.pdf"_s, u"2.pdf"_s, u"3.pdf"_s, u"4.pdf"_s, u"5.pdf"_s};
+        const auto report = buildReport(sampleDevice, true, {f});
+        QCOMPARE(report.value("spaces"_L1).toArray().at(0).toObject().value("error_files"_L1).toArray().size(), maxErrorFilesPerSpace);
+    }
+
+    void testReportKeepsAtMostTenErrorNamesInAll()
+    {
+        QList<FolderReport> folders;
+        for (int i = 0; i < 5; ++i) {
+            auto f = folderReport(u"s%1"_s.arg(i), SyncResult::Problem, 3);
+            f.errorFiles = {u"a.pdf"_s, u"b.pdf"_s, u"c.pdf"_s};
+            folders.append(f);
+        }
+        int names = 0;
+        for (const auto &space : buildReport(sampleDevice, true, folders).value("spaces"_L1).toArray()) {
+            names += space.toObject().value("error_files"_L1).toArray().size();
+        }
+        QCOMPARE(names, maxErrorFiles);
+    }
+
+    void testReportHasTheLatestSuccessfulSync()
+    {
+        auto a = folderReport(u"a"_s, SyncResult::Success);
+        a.lastSuccess = QDateTime(QDate(2026, 12, 1), QTime(13, 2), QTimeZone::UTC);
+        auto b = folderReport(u"b"_s, SyncResult::Success);
+        b.lastSuccess = QDateTime(QDate(2026, 12, 1), QTime(12, 0), QTimeZone::UTC);
+        QCOMPARE(buildReport(sampleDevice, true, {a, b}).value("last_sync_at"_L1).toString(), u"2026-12-01T13:02:00Z"_s);
+    }
+
+    void testReportCarriesTheDevice()
+    {
+        const auto report = buildReport(sampleDevice, true, {});
+        QCOMPARE(QStringList({report.value("device_id"_L1).toString(), report.value("name"_L1).toString(), report.value("state"_L1).toString()}),
+            QStringList({sampleDevice.deviceId, u"UFFICIO-PC"_s, u"up_to_date"_s}));
+    }
+
+    void testSignatureIgnoresTheSyncTime()
+    {
+        auto a = folderReport(u"a"_s, SyncResult::Success);
+        a.lastSuccess = QDateTime::currentDateTimeUtc();
+        auto b = a;
+        b.lastSuccess = a.lastSuccess.addSecs(60);
+        QCOMPARE(reportSignature(buildReport(sampleDevice, true, {a})), reportSignature(buildReport(sampleDevice, true, {b})));
+    }
+
+    void testSignatureChangesWithTheState()
+    {
+        QVERIFY(reportSignature(buildReport(sampleDevice, true, {folderReport(u"a"_s, SyncResult::Success)}))
+            != reportSignature(buildReport(sampleDevice, true, {folderReport(u"a"_s, SyncResult::Error)})));
+    }
+
+    void testFirstReportWaitsForTheDebounce() { QCOMPARE(ReportThrottle().delayFor(1000, "x"), ReportThrottle::debounceMs); }
+
+    void testChangedReportWaitsForTheMinimumInterval()
+    {
+        ReportThrottle t;
+        t.sent(0, "x");
+        QCOMPARE(t.delayFor(10 * 1000, "y"), ReportThrottle::minIntervalMs - 10 * 1000);
+    }
+
+    void testChangedReportAfterTheIntervalGoesNow()
+    {
+        ReportThrottle t;
+        t.sent(0, "x");
+        QCOMPARE(t.delayFor(ReportThrottle::minIntervalMs + 1, "y"), 0);
+    }
+
+    void testSameReportWaitsForTheHeartbeat()
+    {
+        ReportThrottle t;
+        t.sent(0, "x");
+        QCOMPARE(t.delayFor(60 * 1000, "x"), ReportThrottle::heartbeatMs - 60 * 1000);
     }
 
     void testRelocatedFolderKeepsItsJournal()

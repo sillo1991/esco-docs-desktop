@@ -53,8 +53,22 @@ richiesta, come prevede la GPL. Il README originale è in [README.opencloud.md](
   resta in `Progetti` con i suoi file, non sincronizzata. Le cartelle non ammesse restano sul PC, non sincronizzate,
   con una notifica e l'elenco
   «Non sincronizzate» nel menu dell'icona. Le chiamate usano il token dell'account (client OpenID Connect
-  `escodocs-desktop`, destinatario `solgest`) e solo quattro rotte di SolGest. Con un server senza questa API il
-  programma torna alla regola del prefisso.
+  `escodocs-desktop`, destinatario `solgest`) e solo cinque rotte di SolGest (le quattro delle cartelle e il rapporto
+  sullo stato, sotto). Con un server senza questa API il programma torna alla regola del prefisso.
+- **Progetti e cartelle eliminati** (4.0.0.6): uno spazio nel cestino di OpenCloud (`root.deleted.state` =
+  `trashed`), sparito dall'elenco di OpenCloud (lettura riuscita e non vuota) e non elencato da SolGest, oppure un
+  progetto `ESC-…` che SolGest non elenca più, si scollega e la sua cartella si toglie dal PC. Si decide solo se lo è
+  ancora a una lettura almeno 50 secondi dopo. Prima di scollegare, il registro locale dice quali file sono cambiati
+  sul PC e non sono sul server (nuovi, o con dimensione o data diverse; i file su richiesta non scaricati non
+  contano): vanno in `ESCO Docs - Elementi non sincronizzati\<cartella>` accanto alla radice, senza sovrascrivere
+  niente. Se non si possono spostare (un file aperto) la cartella resta, tra le «Non sincronizzate», con una
+  notifica. Le cartelle fuori dai tre gruppi non si toccano.
+- **Stato della sincronizzazione nel sito** (4.0.0.6, `src/gui/solgest/solgestreport.cpp`): ESCO Docs manda a SolGest
+  (`POST /api/docs/devices/report`) nome del computer, versione, sistema, stato generale (aggiornato, in
+  sincronizzazione, errori, in pausa), ora dell'ultima sincronizzazione riuscita e, solo per le cartelle con file in
+  attesa o in errore, i numeri e al più tre nomi dei file in errore. Parte 10 secondi dopo un cambio, mai prima di 30
+  secondi dal precedente, e ogni 2 minuti; l'identificativo del PC è un UUID salvato nelle impostazioni
+  (`Solgest/deviceId`). Il sito lo mostra nella pagina Documenti e nel profilo.
 - **Esplora file**: voce «Apri in SolGest» nel menu del tasto destro delle cartelle di ESCO Docs (su Windows 11 sotto
   «Mostra altre opzioni») e gestore di copia `escodocs_copyhook.dll` (`src/gui/solgest/copyhook/`), che impedisce di
   rinominare, spostare o eliminare le cartelle degli spazi e chiede conferma quando si trascina un progetto futuro in
