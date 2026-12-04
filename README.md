@@ -80,6 +80,30 @@ richiesta, come prevede la GPL. Il README originale è in [README.opencloud.md](
   aggiornamenti e non contatta `update.opencloud.eu` (`WITH_UPDATE_NOTIFICATION=OFF`,
   `WITH_AUTO_UPDATER=OFF`). Le versioni nuove si installano a mano con l'installer.
 
+### Aggiornamento immediato (eventi di OpenCloud)
+
+ESCO Docs si accorge subito di quello che altri cambiano dal sito, dalle app o da un altro PC
+(`src/gui/solgest/solgestlive.cpp`, test in `test/testsolgestlive.cpp`). Per ogni account apre lo stream degli eventi
+di OpenCloud (servizi `sse` e `clientlog`, `GET /ocs/v2.php/apps/notifications/api/v1/notifications/sse`, con lo
+stesso token delle altre richieste) e:
+
+- con un evento sugli spazi o sui loro membri (`space-created`, `space-enabled`, `space-disabled`, `space-deleted`,
+  `space-member-added`, `space-member-removed`, `space-share-updated`, `share-created`, `share-updated`,
+  `share-removed`) rilegge subito l'elenco degli spazi: progetto futuro creato, pubblicato o eliminato, permessi
+  cambiati;
+- con un evento su file o cartelle (`postprocessing-finished`, `file-touched`, `folder-created`, `item-renamed`,
+  `item-moved`, `item-trashed`, `item-restored`) mette subito in coda la sincronizzazione della cartella di quello
+  spazio (campo `spaceid`); gli spazi non sincronizzati si ignorano, uno spazio che il programma non conosce ancora
+  fa rileggere l'elenco degli spazi;
+- le raffiche si raggruppano: al più una lettura degli spazi al secondo e una sincronizzazione per cartella ogni 1,5
+  secondi;
+- se lo stream cade si ricollega da solo, aspettando 2, 4, 8… fino a 60 secondi, e alla riapertura rilegge gli spazi
+  (il server non ripete gli eventi persi); con 401 rinnova il token come il resto del programma; senza dati per 10
+  minuti riapre lo stream; con 404 o 501 (servizio spento) smette fino al collegamento successivo.
+
+Il controllo ogni 30 secondi (elenco degli spazi ed etag) resta com'era, come riserva. Funziona allo stesso modo su
+Windows e sul Mac, anche nella versione del Mac App Store (serve solo `network.client`).
+
 ### Riattivare gli aggiornamenti con un canale nostro
 
 Quando servirà:
@@ -229,7 +253,7 @@ modifica al codice si usa `-c --no-cache -i escodocs/esco-docs-desktop`.
 Il pacchetto lo fa `MacDMGPackager` di Craft (impostato in `craft_override.ini`): il bundle compilato `ESCODocs.app`
 diventa `ESCO Docs.app` (l'eseguibile dentro resta `ESCODocs`), con dentro le librerie e Qt, firmato ad hoc.
 
-**Test**: 35 programmi. `testcredentialmanager` scrive nel portachiavi: da una sessione SSH il portachiavi di login è
+**Test**: 36 programmi. `testcredentialmanager` scrive nel portachiavi: da una sessione SSH il portachiavi di login è
 chiuso e il test fallisce con «User interaction is not allowed», quindi va lanciato dal Terminale del Mac (o dopo
 `security unlock-keychain`). I test solo per Windows (cfapi, gestore di copia) sul Mac non ci sono.
 

@@ -87,6 +87,7 @@ target_sources(OpenCloudGui PRIVATE
     solgest/solgestspaces.cpp
     solgest/solgestorganizer.cpp
     solgest/solgestreport.cpp
+    solgest/solgestlive.cpp
 )
 
 # 3rd party code

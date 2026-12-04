@@ -31,6 +31,7 @@
 #include "gui/newwizard/setupwizardcontroller.h"
 #include "gui/notifications/systemnotification.h"
 #include "gui/notifications/systemnotificationmanager.h"
+#include "gui/solgest/solgestlive.h"
 #include "gui/solgest/solgestorganizer.h"
 #include "gui/solgest/solgestreport.h"
 #include "gui/systray.h"
@@ -216,6 +217,8 @@ void Application::slotAccountStateAdded(AccountStatePtr accountState) const
     new SolgestOrganizer(accountState.data());
     // stato della sincronizzazione mostrato nel sito (pagina Documenti e profilo)
     new SolgestSyncReporter(accountState.data());
+    // eventi di OpenCloud: spazi riletti e cartelle sincronizzate appena qualcuno cambia qualcosa
+    new SolgestLiveEvents(accountState.data());
 }
 
 void Application::slotCleanup()
