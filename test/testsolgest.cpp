@@ -387,7 +387,9 @@ private Q_SLOTS:
 
     void testUnsyncedAreaIsNextToTheSyncRoot()
     {
-        QCOMPARE(unsyncedArea(u"C:/Users/esco/ESCO Docs"_s), u"C:/Users/esco/ESCO Docs - Elementi non sincronizzati"_s);
+        // percorso assoluto sul sistema dove gira il test: «C:/…» sul Mac sarebbe relativo
+        const QString home = QDir::cleanPath(QDir::tempPath());
+        QCOMPARE(unsyncedArea(home + u"/ESCO Docs"_s), home + u"/ESCO Docs - Elementi non sincronizzati"_s);
     }
 
     void testMovedFilesKeepTheirSubfolder()
