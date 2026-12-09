@@ -4,9 +4,11 @@
 #pragma once
 
 #include "gui/opencloudguilib.h"
+#include "gui/solgest/solgestlive.h"
 #include "gui/solgest/solgestspaces.h"
 #include "libsync/accountfwd.h"
 
+#include <QElapsedTimer>
 #include <QFileSystemWatcher>
 #include <QHash>
 #include <QObject>
@@ -17,6 +19,7 @@
 #include <optional>
 
 class QMenu;
+class QNetworkReply;
 
 namespace OCC {
 class Folder;
@@ -82,6 +85,11 @@ private:
     Folder *folderAtPath(const QString &path) const;
 
     void refreshSpaces();
+    void connectEvents();
+    void closeEvents();
+    void onEventsMetaData();
+    void onEventsReadyRead();
+    void onEventsFinished();
     void reconcile();
     void scheduleScan();
     void scan();
@@ -118,6 +126,18 @@ private:
     qint64 _lastRefreshMs = 0;
     QSet<QString> _knownSpaceIds;
     bool _refreshRunning = false;
+    /** Un avviso arrivato durante una lettura: se ne fa un'altra appena finisce, con i dati nuovi. */
+    bool _refreshAgain = false;
+    /** Avvisi di SolGest (GET /api/docs/events): spazi creati, rinominati, eliminati. */
+    QPointer<QNetworkReply> _eventsReply;
+    Solgest::SseParser _eventsParser;
+    Solgest::ReconnectBackoff _eventsBackoff;
+    QTimer _eventsReconnect;
+    QElapsedTimer _eventsOpenFor;
+    bool _eventsOpen = false;
+    bool _eventsWereOpen = false;
+    /** Server senza la rotta (SolGest più vecchio): resta la lettura periodica. */
+    bool _eventsUnsupported = false;
     /** Percorsi con una domanda o una chiamata in corso: la scansione non li tocca. */
     QSet<QString> _busy;
     /** Percorsi non sincronizzati, con il motivo mostrato all'utente. */

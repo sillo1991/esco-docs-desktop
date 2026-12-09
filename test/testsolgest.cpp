@@ -397,6 +397,21 @@ private Q_SLOTS:
             spaceFate(u"a0ca6a90-a365-4782-871e-d44447bbc668$a0ca6a90"_s, u"Condivisioni"_s, listedSpace(false), sampleInfo(true, false)), SpaceFate::Keep);
     }
 
+    void testGoneWithSolgestAnswerIsCertain() { QVERIFY(goneIsCertain(missingSpace(true), sampleInfo(true, false))); }
+
+    void testTrashedSpaceIsCertainWithoutSolgest() { QVERIFY(goneIsCertain(listedSpace(true), std::nullopt)); }
+
+    void testMissingOnlyInOpenCloudNeedsConfirmation() { QVERIFY(!goneIsCertain(missingSpace(true), std::nullopt)); }
+
+    void testFolderNameComesFromSolgest()
+    {
+        QCOMPARE(serverFolderName(u"s-amm"_s, u"Amministrazione vecchia"_s, sampleInfo(true, false)), u"Amministrazione"_s);
+    }
+
+    void testFolderNameFallsBackToOpenCloud() { QCOMPARE(serverFolderName(u"s-altro"_s, u"Condivisioni"_s, sampleInfo(true, false)), u"Condivisioni"_s); }
+
+    void testFolderNameWithoutSolgestAnswerIsOpenClouds() { QCOMPARE(serverFolderName(u"s-amm"_s, u"Amministrazione"_s, std::nullopt), u"Amministrazione"_s); }
+
     void testUnchangedFilesAreNotLocalChanges()
     {
         QTemporaryDir dir;

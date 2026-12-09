@@ -178,6 +178,19 @@ struct OpenCloudSpaceState
 OPENCLOUD_GUI_EXPORT SpaceFate spaceFate(
     const QString &spaceId, const QString &folderName, const OpenCloudSpaceState &openCloud, const std::optional<SpacesInfo> &info);
 
+/**
+ * Per una cartella che spaceFate dà Gone: vero se lo dicono tutte e due le parti (OpenCloud la mette nel cestino,
+ * oppure SolGest ha risposto e non la elenca), e allora si toglie subito; falso se si sa solo da OpenCloud, e allora
+ * si conferma con una seconda lettura.
+ */
+OPENCLOUD_GUI_EXPORT bool goneIsCertain(const OpenCloudSpaceState &openCloud, const std::optional<SpacesInfo> &info);
+
+/**
+ * Nome della cartella dello spazio: quello calcolato da SolGest, se lo elenca, altrimenti quello di OpenCloud. SolGest
+ * lo sa subito; OpenCloud prende il nome nuovo di una cartella rinominata solo al giro di allineamento successivo.
+ */
+OPENCLOUD_GUI_EXPORT QString serverFolderName(const QString &spaceId, const QString &openCloudName, const std::optional<SpacesInfo> &info);
+
 /** Quello che il registro locale sa di un file, per capire se sul PC è cambiato. */
 struct JournalEntry
 {

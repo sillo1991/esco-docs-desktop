@@ -12,6 +12,7 @@
 #include "gui/notifications/systemnotificationmanager.h"
 #include "gui/openfilemanager.h"
 #include "libsync/common/utility.h"
+#include "libsync/creds/abstractcredentials.h"
 #include "libsync/graphapi/space.h"
 #include "libsync/graphapi/spacesmanager.h"
 #include "libsync/networkjobs/jsonjob.h"
@@ -29,11 +30,14 @@
 #include <QLoggingCategory>
 #include <QMenu>
 #include <QMessageBox>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <utility>
 
 using namespace Qt::Literals::StringLiterals;
 using namespace OCC;
@@ -53,7 +57,9 @@ constexpr qint64 awaitSpaceMs = 10 * 60 * 1000;
 // risposta strana o un passaggio a metà (spazio rinominato, membri riallineati) non cancella niente. La rilettura
 // parte da sola dopo questo tempo, così un'eliminazione arriva sul PC in pochi secondi (richiesta dell'utente del
 // 9/12/2026: «l'eliminazione sembra lenta, non scompare subito»)
-constexpr qint64 goneConfirmMs = 10 * 1000;
+// uno spazio che OpenCloud non elenca più si toglie alla seconda lettura, a distanza di goneConfirmMs: un elenco
+// incompleto per un attimo non fa sparire una cartella (decisione dell'utente del 9/12/2026: 2-3 secondi in tutto)
+constexpr qint64 goneConfirmMs = 2 * 1000;
 
 QList<SolgestOrganizer *> &registry()
 {
@@ -154,7 +160,7 @@ SolgestOrganizer::SolgestOrganizer(AccountState *accountState)
     connect(&_watcher, &QFileSystemWatcher::directoryChanged, this, &SolgestOrganizer::scheduleScan);
     _goneTimer.setSingleShot(true);
     // un margine oltre goneConfirmMs: alla rilettura la conferma è già maturata
-    _goneTimer.setInterval(static_cast<int>(goneConfirmMs + 1000));
+    _goneTimer.setInterval(static_cast<int>(goneConfirmMs + 500));
     connect(&_goneTimer, &QTimer::timeout, this, [this] {
         // tutte e due le letture da capo: quella di OpenCloud (spazio disattivato o sparito) e quella di SolGest
         if (_accountState) {
@@ -177,15 +183,24 @@ SolgestOrganizer::SolgestOrganizer(AccountState *accountState)
             reconcile();
         }
     });
+    _eventsReconnect.setSingleShot(true);
+    connect(&_eventsReconnect, &QTimer::timeout, this, &SolgestOrganizer::connectEvents);
     connect(accountState, &AccountState::isConnectedChanged, this, [this] {
         if (_accountState && _accountState->isConnected()) {
             refreshSpaces();
+            _eventsUnsupported = false;
+            connectEvents();
+        } else {
+            _eventsReconnect.stop();
+            closeEvents();
         }
     });
+    connectEvents();
 }
 
 SolgestOrganizer::~SolgestOrganizer()
 {
+    closeEvents();
     registry().removeAll(this);
 }
 
@@ -252,7 +267,11 @@ Folder *SolgestOrganizer::folderAtPath(const QString &path) const
 
 void SolgestOrganizer::refreshSpaces()
 {
-    if (_refreshRunning || !_accountState || !_accountState->isConnected()) {
+    if (!_accountState || !_accountState->isConnected()) {
+        return;
+    }
+    if (_refreshRunning) {
+        _refreshAgain = true;
         return;
     }
     _refreshRunning = true;
@@ -273,8 +292,110 @@ void SolgestOrganizer::refreshSpaces()
             qCWarning(lcSolgest) << u"Lettura degli spazi di SolGest non riuscita:" << status << job->errorString();
         }
         reconcile();
+        if (std::exchange(_refreshAgain, false)) {
+            refreshSpaces();
+        }
     });
     job->start();
+}
+
+// --- Avvisi di SolGest ----------------------------------------------------------------------------------------------
+// OpenCloud non avvisa quando uno spazio si rinomina, e la lettura periodica arriva fino a 55 secondi dopo: SolGest
+// manda «docs_spaces» appena una cartella o un progetto si crea, si rinomina, si pubblica o si elimina, e si
+// rileggono subito tutte e due le parti (decisione dell'utente del 9/12/2026: ogni operazione in 2-3 secondi).
+
+void SolgestOrganizer::connectEvents()
+{
+    if (_eventsReply || _eventsUnsupported || !_accountState || !_accountState->isConnected()) {
+        return;
+    }
+    auto account = _accountState->account();
+    QNetworkRequest req;
+    req.setRawHeader("Accept", "text/event-stream");
+    req.setRawHeader("Cache-Control", "no-cache");
+    req.setRawHeader("Accept-Encoding", "identity");
+    req.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
+    req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+    _eventsParser.reset();
+    _eventsOpen = false;
+    _eventsReply = account->sendRawRequest("GET", Utility::concatUrlPath(account->url(), u"/api/docs/events"_s), req);
+    connect(_eventsReply, &QNetworkReply::metaDataChanged, this, &SolgestOrganizer::onEventsMetaData);
+    connect(_eventsReply, &QNetworkReply::readyRead, this, &SolgestOrganizer::onEventsReadyRead);
+    connect(_eventsReply, &QNetworkReply::finished, this, &SolgestOrganizer::onEventsFinished);
+}
+
+void SolgestOrganizer::closeEvents()
+{
+    if (auto reply = std::exchange(_eventsReply, nullptr)) {
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
+    }
+    _eventsOpen = false;
+}
+
+void SolgestOrganizer::onEventsMetaData()
+{
+    if (!_eventsReply || _eventsOpen) {
+        return;
+    }
+    const int status = _eventsReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (status != 200 || !_eventsReply->rawHeader("Content-Type").startsWith("text/event-stream")) {
+        return;
+    }
+    _eventsOpen = true;
+    _eventsOpenFor.start();
+    // il server non ripete gli avvisi arrivati mentre il flusso era chiuso (si chiude da solo ogni 5 minuti)
+    if (std::exchange(_eventsWereOpen, true)) {
+        refreshSpaces();
+    }
+}
+
+void SolgestOrganizer::onEventsReadyRead()
+{
+    if (!_eventsReply) {
+        return;
+    }
+    const QByteArray chunk = _eventsReply->readAll();
+    if (!_eventsOpen) {
+        return;
+    }
+    bool changed = false;
+    for (const auto &event : _eventsParser.feed(chunk)) {
+        changed = changed || event.type == u"docs_spaces"_s;
+    }
+    if (changed && _accountState) {
+        qCInfo(lcSolgest) << u"SolGest avvisa che gli spazi sono cambiati: li rileggo";
+        _accountState->account()->spacesManager()->refresh();
+        refreshSpaces();
+    }
+}
+
+void SolgestOrganizer::onEventsFinished()
+{
+    QNetworkReply *reply = std::exchange(_eventsReply, nullptr);
+    if (!reply) {
+        return;
+    }
+    reply->deleteLater();
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const qint64 openFor = _eventsOpen ? _eventsOpenFor.elapsed() : 0;
+    _eventsOpen = false;
+    if (status == 404 || status == 501) {
+        qCInfo(lcSolgest) << u"SolGest non ha gli avvisi degli spazi (" << status << u"), resta la lettura periodica";
+        _eventsUnsupported = true;
+        return;
+    }
+    if (status == 401 && _accountState) {
+        // il token è scaduto: lo rinnova il gestore delle credenziali, come per le altre richieste dell'account
+        _accountState->account()->credentials()->checkCredentials(reply);
+    }
+    const qint64 delay = _eventsBackoff.nextDelayMs(openFor);
+    // la chiusura dopo 5 minuti è normale: ci si ricollega subito, senza scriverlo nel registro
+    if (openFor < 4 * 60 * 1000) {
+        qCInfo(lcSolgest) << u"Avvisi di SolGest chiusi (" << status << reply->errorString() << u"), riprovo tra" << delay << u"ms";
+    }
+    _eventsReconnect.start(static_cast<int>(openFor >= ReconnectBackoff::stableMs ? 0 : delay));
 }
 
 void SolgestOrganizer::reconcile()
@@ -357,7 +478,10 @@ void SolgestOrganizer::removeGoneSpaces()
         }
         gone.insert(f->spaceId());
         const auto since = _goneSince.constFind(f->spaceId());
-        if (since == _goneSince.cend()) {
+        // lo dicono OpenCloud e SolGest insieme: niente da confermare
+        if (goneIsCertain(state, _info)) {
+            confirmed.append(f);
+        } else if (since == _goneSince.cend()) {
             qCInfo(lcSolgest) << u"Spazio eliminato o non più visibile, si conferma alla prossima lettura:" << f->spaceId() << path;
             _goneSince.insert(f->spaceId(), now);
         } else if (now - since.value() >= goneConfirmMs) {
@@ -455,7 +579,7 @@ void SolgestOrganizer::moveMisplacedFolders()
             continue;
         }
         const auto wanted = groupForSpace(space->id(), space->displayName(), _info);
-        const auto target = wantedFolderPath(root, path, wanted, space->displayName());
+        const auto target = wantedFolderPath(root, path, wanted, serverFolderName(space->id(), space->displayName(), _info));
         if (!target) {
             continue;
         }
@@ -464,7 +588,7 @@ void SolgestOrganizer::moveMisplacedFolders()
             continue;
         }
         const bool renamed = nameOf(*target) != nameOf(path);
-        qCInfo(lcSolgest) << u"Lo spazio" << space->displayName() << u"cambia posto o nome:" << path << u"->" << *target;
+        qCInfo(lcSolgest) << u"Lo spazio" << nameOf(*target) << u"cambia posto o nome:" << path << u"->" << *target;
         if (FolderMan::instance()->relocateFolder(f, *target, true)) {
             notify(renamed ? tr("«%1» ora si chiama «%2»").arg(nameOf(path), nameOf(*target)) : tr("«%1» è in «%2»").arg(nameOf(*target), groupLabel(*wanted)),
                 tr("SolGest ha spostato la cartella. I file sono gli stessi, niente da scaricare di nuovo."));

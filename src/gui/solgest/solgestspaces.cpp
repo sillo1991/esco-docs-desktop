@@ -275,6 +275,21 @@ SpaceFate spaceFate(const QString &spaceId, const QString &folderName, const Ope
     return SpaceFate::Keep;
 }
 
+bool goneIsCertain(const OpenCloudSpaceState &openCloud, const std::optional<SpacesInfo> &info)
+{
+    return (openCloud.listed && openCloud.trashed) || info.has_value();
+}
+
+QString serverFolderName(const QString &spaceId, const QString &openCloudName, const std::optional<SpacesInfo> &info)
+{
+    if (info.has_value()) {
+        if (const auto *e = info->entry(spaceId); e && !e->name.isEmpty()) {
+            return e->name;
+        }
+    }
+    return openCloudName;
+}
+
 namespace {
     // file scritti dal client stesso nella cartella: non sono dati dell'utente
     bool isClientFile(const QString &name)
