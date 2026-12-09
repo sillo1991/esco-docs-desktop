@@ -139,6 +139,23 @@ std::optional<Group> groupOfParent(const QString &syncRoot, const QString &paren
     return std::nullopt;
 }
 
+std::optional<QString> wantedFolderPath(const QString &syncRoot, const QString &currentPath, std::optional<Group> wanted, const QString &serverName)
+{
+    const QFileInfo current(QDir::cleanPath(currentPath));
+    if (!wanted || !groupOfParent(syncRoot, current.absolutePath())) {
+        return std::nullopt;
+    }
+    // nomi che Esplora file o il Finder non accettano: si tiene il nome locale e si sposta solo di gruppo
+    static const QRegularExpression invalid(uR"([<>:"/\\|?*\x00-\x1f])"_s);
+    const bool usable = !serverName.isEmpty() && serverName == serverName.trimmed() && !serverName.endsWith('.'_L1) && !invalid.match(serverName).hasMatch();
+    const QString target = groupPath(syncRoot, *wanted) + '/'_L1 + (usable ? serverName : current.fileName());
+    // un cambio di sole maiuscole non si segue: su Windows e Mac sarebbe la stessa cartella
+    if (samePath(target, current.filePath())) {
+        return std::nullopt;
+    }
+    return target;
+}
+
 bool isDefaultFolderName(const QString &name)
 {
     // Esplora file in italiano e in inglese, Finder in italiano e in inglese, con l'eventuale « (2)» o « 2»

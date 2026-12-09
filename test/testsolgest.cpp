@@ -313,6 +313,50 @@ private Q_SLOTS:
             siteUrl(QUrl(u"https://solgest.example.it"_s), *e, u"/"_s).toString(QUrl::FullyEncoded), u"https://solgest.example.it/documenti?spazio=s-amm"_s);
     }
 
+    // --- Cartella degli spazi rinominati o spostati di gruppo ---------------------------------------------
+
+    static QString root() { return QDir::cleanPath(QDir::tempPath() + u"/ESCO Docs"_s); }
+
+    void testRenamedSpaceGetsServerName()
+    {
+        QCOMPARE(wantedFolderPath(root(), root() + u"/Contratti"_s, Group::Root, u"Contratti 2026"_s), std::optional(root() + u"/Contratti 2026"_s));
+    }
+
+    void testSameNameStaysPut() { QCOMPARE(wantedFolderPath(root(), root() + u"/Contratti"_s, Group::Root, u"Contratti"_s), std::nullopt); }
+
+    void testCaseOnlyChangeStaysPut()
+    {
+        if (Utility::fsCaseSensitivity() == Qt::CaseSensitive) {
+            QSKIP("solo su Windows e Mac");
+        }
+        QCOMPARE(wantedFolderPath(root(), root() + u"/Contratti"_s, Group::Root, u"contratti"_s), std::nullopt);
+    }
+
+    void testPublishedProjectMovesToProjects()
+    {
+        const QString from = groupPath(root(), Group::FutureProjects) + u"/ESC-0020-Nola"_s;
+        QCOMPARE(wantedFolderPath(root(), from, Group::Projects, u"ESC-0020-Nola"_s), std::optional(groupPath(root(), Group::Projects) + u"/ESC-0020-Nola"_s));
+    }
+
+    void testInvalidServerNameKeepsLocalName()
+    {
+        const QString from = groupPath(root(), Group::FutureProjects) + u"/ESC-0021-Gissi"_s;
+        QCOMPARE(wantedFolderPath(root(), from, Group::Projects, u"ESC-0021-Gissi: nuovo"_s),
+            std::optional(groupPath(root(), Group::Projects) + u"/ESC-0021-Gissi"_s));
+    }
+
+    void testInvalidServerNameInSameGroupStaysPut()
+    {
+        QCOMPARE(wantedFolderPath(root(), root() + u"/Contratti"_s, Group::Root, u"Contratti."_s), std::nullopt);
+    }
+
+    void testFolderOutsideGroupsStaysPut()
+    {
+        QCOMPARE(wantedFolderPath(root(), QDir::cleanPath(QDir::tempPath() + u"/Altro/Contratti"_s), Group::Root, u"Contratti 2026"_s), std::nullopt);
+    }
+
+    void testUnknownGroupStaysPut() { QCOMPARE(wantedFolderPath(root(), root() + u"/Contratti"_s, std::nullopt, u"Contratti 2026"_s), std::nullopt); }
+
     // --- Spazi eliminati -----------------------------------------------------------------------------------
 
     void testTrashedSpaceIsGone() { QCOMPARE(spaceFate(u"s-nola"_s, u"ESC-0014-Nola"_s, listedSpace(true), sampleInfo(true, false)), SpaceFate::Gone); }

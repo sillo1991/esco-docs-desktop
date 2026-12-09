@@ -132,6 +132,8 @@ private:
     QSet<QString> _missingOnce;
     /** Spazi eliminati o non più visibili, con l'ora in cui lo si è visto la prima volta: si toglie alla conferma. */
     QHash<QString, qint64> _goneSince;
+    /** Rilettura di conferma degli spazi spariti, senza aspettare il controllo periodico. */
+    QTimer _goneTimer;
     /** Cartelle di spazi eliminati rimaste sul PC con file da salvare: la scansione non le tratta come nuove. */
     QSet<QString> _leftovers;
 };

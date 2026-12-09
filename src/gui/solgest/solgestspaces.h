@@ -77,6 +77,16 @@ OPENCLOUD_GUI_EXPORT std::optional<Group> groupForSpace(const QString &spaceId, 
 /** Gruppo la cui cartella è  parentPath, se è uno dei tre. */
 OPENCLOUD_GUI_EXPORT std::optional<Group> groupOfParent(const QString &syncRoot, const QString &parentPath);
 
+/**
+ * Dove deve stare sul PC la cartella di uno spazio già sincronizzato: nel gruppo  wanted e con il nome dato dal
+ * server  serverName, così uno spazio spostato tra i gruppi o rinominato (dal sito, dalle app o da un altro PC)
+ * cambia anche sul PC. std::nullopt se la cartella va bene dov'è, se è fuori dai tre gruppi (scelta a mano), se il
+ * gruppo non si sa ancora o se il nome del server non è un nome di cartella valido su Windows e Mac (allora resta il
+ * nome locale).
+ */
+OPENCLOUD_GUI_EXPORT std::optional<QString> wantedFolderPath(
+    const QString &syncRoot, const QString &currentPath, std::optional<Group> wanted, const QString &serverName);
+
 /** Vero se i due percorsi indicano la stessa cartella (senza maiuscole su Windows e Mac). */
 OPENCLOUD_GUI_EXPORT bool samePath(const QString &a, const QString &b);
 

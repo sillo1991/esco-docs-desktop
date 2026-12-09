@@ -50,8 +50,10 @@ constexpr qint64 refreshIntervalMs = 55 * 1000;
 // pochi secondi); oltre questo tempo torna a essere una cartella qualunque
 constexpr qint64 awaitSpaceMs = 10 * 60 * 1000;
 // uno spazio sparito si toglie dal PC solo se lo è ancora a una lettura successiva, almeno così dopo: una
-// risposta strana o un passaggio a metà (spazio rinominato, membri riallineati) non cancella niente
-constexpr qint64 goneConfirmMs = 50 * 1000;
+// risposta strana o un passaggio a metà (spazio rinominato, membri riallineati) non cancella niente. La rilettura
+// parte da sola dopo questo tempo, così un'eliminazione arriva sul PC in pochi secondi (richiesta dell'utente del
+// 9/12/2026: «l'eliminazione sembra lenta, non scompare subito»)
+constexpr qint64 goneConfirmMs = 10 * 1000;
 
 QList<SolgestOrganizer *> &registry()
 {
@@ -150,6 +152,16 @@ SolgestOrganizer::SolgestOrganizer(AccountState *accountState)
     _scanTimer.setInterval(1500);
     connect(&_scanTimer, &QTimer::timeout, this, &SolgestOrganizer::scan);
     connect(&_watcher, &QFileSystemWatcher::directoryChanged, this, &SolgestOrganizer::scheduleScan);
+    _goneTimer.setSingleShot(true);
+    // un margine oltre goneConfirmMs: alla rilettura la conferma è già maturata
+    _goneTimer.setInterval(static_cast<int>(goneConfirmMs + 1000));
+    connect(&_goneTimer, &QTimer::timeout, this, [this] {
+        // tutte e due le letture da capo: quella di OpenCloud (spazio disattivato o sparito) e quella di SolGest
+        if (_accountState) {
+            _accountState->account()->spacesManager()->refresh();
+            refreshSpaces();
+        }
+    });
 
     auto *spaces = accountState->account()->spacesManager();
     connect(spaces, &GraphApi::SpacesManager::updated, this, [this, spaces] {
@@ -358,6 +370,9 @@ void SolgestOrganizer::removeGoneSpaces()
     for (auto *f : std::as_const(confirmed)) {
         removeGoneSpace(f);
     }
+    if (confirmed.size() < gone.size() && !_goneTimer.isActive()) {
+        _goneTimer.start();
+    }
 }
 
 void SolgestOrganizer::removeGoneSpace(Folder *folder)
@@ -440,19 +455,18 @@ void SolgestOrganizer::moveMisplacedFolders()
             continue;
         }
         const auto wanted = groupForSpace(space->id(), space->displayName(), _info);
-        const auto current = groupOfParent(root, parentOf(path));
-        // cartelle scelte a mano fuori dai tre gruppi: restano dove sono
-        if (!wanted || !current || *wanted == *current) {
+        const auto target = wantedFolderPath(root, path, wanted, space->displayName());
+        if (!target) {
             continue;
         }
-        const QString target = groupPath(root, *wanted) + '/'_L1 + nameOf(path);
-        if (QFileInfo::exists(target)) {
-            qCWarning(lcSolgest) << u"Non sposto" << path << u": c'è già" << target;
+        if (QFileInfo::exists(*target)) {
+            qCWarning(lcSolgest) << u"Non sposto" << path << u": c'è già" << *target;
             continue;
         }
-        qCInfo(lcSolgest) << u"Lo spazio" << space->displayName() << u"cambia gruppo:" << path << u"->" << target;
-        if (FolderMan::instance()->relocateFolder(f, target, true)) {
-            notify(tr("«%1» è in «%2»").arg(nameOf(target), groupLabel(*wanted)),
+        const bool renamed = nameOf(*target) != nameOf(path);
+        qCInfo(lcSolgest) << u"Lo spazio" << space->displayName() << u"cambia posto o nome:" << path << u"->" << *target;
+        if (FolderMan::instance()->relocateFolder(f, *target, true)) {
+            notify(renamed ? tr("«%1» ora si chiama «%2»").arg(nameOf(path), nameOf(*target)) : tr("«%1» è in «%2»").arg(nameOf(*target), groupLabel(*wanted)),
                 tr("SolGest ha spostato la cartella. I file sono gli stessi, niente da scaricare di nuovo."));
         }
     }
