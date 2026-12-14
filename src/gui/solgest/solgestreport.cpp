@@ -136,8 +136,10 @@ QByteArray reportSignature(const QJsonObject &report)
 
 qint64 ReportThrottle::delayFor(qint64 nowMs, const QByteArray &signature) const
 {
+    // il primo rapporto parte subito: l'attesa dopo un cambio la mette già changed(); ripeterla qui a ogni giro
+    // del timer lo rimandava per sempre e nel sito nessun PC risultava collegato
     if (_lastSentMs < 0) {
-        return debounceMs;
+        return 0;
     }
     const qint64 since = nowMs - _lastSentMs;
     if (signature != _lastSignature) {

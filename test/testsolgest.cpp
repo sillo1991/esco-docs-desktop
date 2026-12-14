@@ -572,7 +572,7 @@ private Q_SLOTS:
             != reportSignature(buildReport(sampleDevice, true, {folderReport(u"a"_s, SyncResult::Error)})));
     }
 
-    void testFirstReportWaitsForTheDebounce() { QCOMPARE(ReportThrottle().delayFor(1000, "x"), ReportThrottle::debounceMs); }
+    void testFirstReportGoesNow() { QCOMPARE(ReportThrottle().delayFor(1000, "x"), 0); }
 
     void testChangedReportWaitsForTheMinimumInterval()
     {

@@ -85,7 +85,7 @@ namespace Solgest {
         static constexpr qint64 minIntervalMs = 30 * 1000;
         static constexpr qint64 heartbeatMs = 2 * 60 * 1000;
 
-        /** Millisecondi da aspettare prima di mandare il rapporto con questa impronta (0 = subito). */
+        /** Millisecondi da aspettare prima di mandare il rapporto con questa impronta (0 = subito, anche il primo). */
         qint64 delayFor(qint64 nowMs, const QByteArray &signature) const;
         void sent(qint64 nowMs, const QByteArray &signature);
 
